@@ -427,7 +427,7 @@ enum EventReportStatus: String, Codable, CaseIterable, Identifiable {
 
 struct EventReportRecord: Identifiable, Hashable {
     let id: UUID
-    let eventID: UUID
+    let eventID: UUID?
     let reporterUserID: UUID?
     let category: EventReportCategory
     let details: String?
@@ -996,25 +996,17 @@ struct SupabaseEventService: EventListingSubmitting, UserListingFetching, Busine
     }
 
     func submitEventReport(eventID: UUID, category: EventReportCategory, details: String?, accessToken: String) async throws -> UUID {
-        guard let url = rpcURL(functionName: "submit_event_report") else {
-            throw SupabaseServiceError.notConfigured
+        // Same format as the web: listing reports go to Support as a support request.
+        var message = "Category: \(category.title) (\(category.rawValue))"
+        if let details = details?.trimmed.nilIfEmpty {
+            message += "\n\nDetails: \(details)"
         }
-
-        var request = request(url: url, accessToken: accessToken)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try encoder.encode(
-            EventReportSubmitRequest(
-                eventID: eventID,
-                category: category,
-                details: details?.trimmed.nilIfEmpty
-            )
+        return try await submitSupportRequest(
+            topic: Self.listingReportTopic,
+            message: message,
+            listingReference: eventID.uuidString.lowercased(),
+            accessToken: accessToken
         )
-
-        let (data, response) = try await session.data(for: request)
-        try validate(response, data: data)
-
-        return try decoder.decode(UUID.self, from: data)
     }
 
     func fetchMySupportRequests(userID: UUID, accessToken: String) async throws -> [SupportRequestRecord] {
@@ -2273,13 +2265,16 @@ struct SupabaseEventService: EventListingSubmitting, UserListingFetching, Busine
         try validate(response, data: data)
     }
 
+    // Listing reports are stored in support_requests with topic "Listing report" (same as the web).
+    // The event_reports table and submit_event_report RPC do not exist on the backend.
     func fetchEventReportsForSupport(accessToken: String) async throws -> [EventReportRecord] {
-        guard var components = eventReportsURLComponents else {
+        guard var components = supportRequestsURLComponents else {
             throw SupabaseServiceError.notConfigured
         }
 
         components.queryItems = [
-            URLQueryItem(name: "select", value: "*,events(*,event_images(*))"),
+            URLQueryItem(name: "select", value: "*"),
+            URLQueryItem(name: "topic", value: "eq.\(Self.listingReportTopic)"),
             URLQueryItem(name: "order", value: "created_at.desc")
         ]
 
@@ -2288,40 +2283,105 @@ struct SupabaseEventService: EventListingSubmitting, UserListingFetching, Busine
         }
 
         let (data, response) = try await session.data(for: request(url: url, accessToken: accessToken))
-        if let http = response as? HTTPURLResponse, http.statusCode == 404 {
-            return []
-        }
         try validate(response, data: data)
-        return await eventReports(from: try decoder.decode([SupabaseEventReportRecord].self, from: data), accessToken: accessToken)
+        let requests = try decoder.decode([SupabaseSupportRequestRecord].self, from: data).map(\.supportRequest)
+        let eventIDs = Array(Set(requests.compactMap { Self.listingReportEventID(from: $0.listingReference) }))
+        let eventsByID = await reportedEventsByID(ids: eventIDs, accessToken: accessToken)
+
+        return requests.map { request in
+            let eventID = Self.listingReportEventID(from: request.listingReference)
+            let parsed = Self.parseListingReportMessage(request.message)
+            let status: EventReportStatus
+            switch request.status {
+            case .open: status = .open
+            case .inReview: status = .inReview
+            case .closed: status = .closed
+            }
+            return EventReportRecord(
+                id: request.id,
+                eventID: eventID,
+                reporterUserID: request.submittedBy,
+                category: parsed.category,
+                details: parsed.details,
+                status: status,
+                supportNote: request.supportNote,
+                reviewedBy: nil,
+                reviewedAt: nil,
+                createdAt: request.createdAt,
+                updatedAt: request.updatedAt,
+                event: eventID.flatMap { eventsByID[$0] }
+            )
+        }
     }
 
     func updateEventReport(id: UUID, status: EventReportStatus, supportNote: String?, accessToken: String) async throws {
-        guard var components = eventReportsURLComponents else {
-            throw SupabaseServiceError.notConfigured
+        let requestStatus: SupportRequestStatus
+        var note = supportNote?.trimmed.nilIfEmpty
+        switch status {
+        case .open: requestStatus = .open
+        case .inReview: requestStatus = .inReview
+        case .closed: requestStatus = .closed
+        case .dismissed:
+            requestStatus = .closed
+            if note == nil { note = "Dismissed by Support - no action needed." }
+        }
+        try await updateSupportRequest(id: id, status: requestStatus, supportNote: note, accessToken: accessToken)
+    }
+
+    static let listingReportTopic = "Listing report"
+
+    static func listingReportEventID(from reference: String?) -> UUID? {
+        guard let reference = reference?.trimmingCharacters(in: .whitespacesAndNewlines), !reference.isEmpty else { return nil }
+        return UUID(uuidString: reference)
+    }
+
+    /// Parses "Category: Label (category_id)\n\nDetails: text" written by the web and app report forms.
+    static func parseListingReportMessage(_ message: String) -> (category: EventReportCategory, details: String?) {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        var category: EventReportCategory = .other
+        var details: String? = trimmed.isEmpty ? nil : trimmed
+
+        if trimmed.hasPrefix("Category:") {
+            let firstLine = trimmed.components(separatedBy: "\n").first ?? trimmed
+            if let open = firstLine.lastIndex(of: "("), let close = firstLine.lastIndex(of: ")"), open < close {
+                let raw = String(firstLine[firstLine.index(after: open)..<close])
+                category = EventReportCategory(rawValue: raw) ?? .other
+            }
+            if let range = trimmed.range(of: "Details:") {
+                let text = trimmed[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+                details = text.isEmpty ? nil : text
+            } else {
+                details = nil
+            }
         }
 
+        return (category, details)
+    }
+
+    private func reportedEventsByID(ids: [UUID], accessToken: String) async -> [UUID: LocalEvent] {
+        guard !ids.isEmpty, var components = eventsURLComponents else { return [:] }
         components.queryItems = [
-            URLQueryItem(name: "id", value: "eq.\(id.uuidString.lowercased())")
+            URLQueryItem(name: "select", value: "*,event_images(*)"),
+            URLQueryItem(name: "id", value: "in.(\(ids.map { $0.uuidString.lowercased() }.joined(separator: ",")))")
         ]
+        guard let url = components.url else { return [:] }
 
-        guard let url = components.url else {
-            throw SupabaseServiceError.notConfigured
+        do {
+            let (data, response) = try await session.data(for: request(url: url, accessToken: accessToken))
+            try validate(response, data: data)
+            let records = try decoder.decode([SupabaseEventRecord].self, from: data)
+            var result: [UUID: LocalEvent] = [:]
+            for record in records {
+                let signedImages = await signedEventImages(from: record.eventImages ?? [], eventID: record.id, accessToken: accessToken)
+                result[record.id] = record.localEvent(images: signedImages)
+            }
+            return result
+        } catch {
+#if DEBUG
+            print("[Support] reported listings could not be loaded: \(error)")
+#endif
+            return [:]
         }
-
-        var request = request(url: url, accessToken: accessToken)
-        request.httpMethod = "PATCH"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("return=minimal", forHTTPHeaderField: "Prefer")
-        request.httpBody = try encoder.encode(
-            EventReportUpdate(
-                status: status,
-                supportNote: supportNote?.trimmed.nilIfEmpty,
-                reviewedAt: Date()
-            )
-        )
-
-        let (data, response) = try await session.data(for: request)
-        try validate(response, data: data)
     }
 
     func supportApproveChangeRequest(_ request: EventChangeRequest, reviewReason: EventReviewReason, supportNote: String?, accessToken: String) async throws {

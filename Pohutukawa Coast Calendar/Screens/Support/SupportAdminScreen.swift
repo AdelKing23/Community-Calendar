@@ -310,7 +310,7 @@ struct SupportDashboard: View {
                 }
 
                 SupportRequestsInboxPanel(
-                    requests: sortedSupportRequests.filter { $0.status == .open || $0.status == .inReview },
+                    requests: sortedSupportRequests.filter { ($0.status == .open || $0.status == .inReview) && $0.topic != SupabaseEventService.listingReportTopic },
                     updatingRequestID: updatingSupportRequestID,
                     onReply: { request in
                         selectedSupportRequest = request
@@ -980,7 +980,7 @@ struct EventReportAdminCard: View {
                     .background(report.status.tint.opacity(0.10), in: Capsule())
             }
 
-            Label("Report \(report.id.uuidString.prefix(8).uppercased()) · Listing \(report.eventID.uuidString.prefix(8).uppercased())", systemImage: "number")
+            Label("Report \(report.id.uuidString.prefix(8).uppercased())\(report.eventID.map { " · Listing \($0.uuidString.prefix(8).uppercased())" } ?? "")", systemImage: "number")
                 .font(.caption.weight(.black))
                 .foregroundStyle(PCCTheme.pohutukawaOrange)
                 .padding(.horizontal, 10)
