@@ -3247,7 +3247,12 @@ struct BusinessPlansScreen: View {
             Button {
                 Task { await saveProfile() }
             } label: {
-                Label(isSaving ? "Saving" : accountState.profile == nil ? "Submit membership application" : "Save membership page", systemImage: "checkmark.seal.fill")
+                Label(
+                    isSaving ? "Saving"
+                    : accountState.profile == nil ? "Submit organisation application"
+                    : (accountState.profile?.memberStatus == .approved ? "Save organisation page" : "Submit for Support review"),
+                    systemImage: "checkmark.seal.fill"
+                )
                     .font(.headline.weight(.black))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
