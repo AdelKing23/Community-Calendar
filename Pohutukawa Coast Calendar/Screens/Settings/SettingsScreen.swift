@@ -877,11 +877,11 @@ struct MemberPageUnavailableSheet: View {
                         .font(.system(size: 42, weight: .black))
                         .foregroundStyle(PCCTheme.pohutukawaOrange)
 
-                    Text("No member page yet")
+                    Text("No organisation page yet")
                         .font(.system(size: 32, weight: .black, design: .serif))
                         .foregroundStyle(PCCTheme.ink)
 
-                    Text("Submit a member profile first. Once it exists, this opens the public page locals will see, including your profile, contact actions, listings and polls.")
+                    Text("Submit an organisation profile first. Once it exists, this opens the public page locals will see, including your profile, contact actions, listings and polls.")
                         .font(.body.weight(.medium))
                         .foregroundStyle(PCCTheme.ink.opacity(0.68))
                         .lineSpacing(4)
@@ -961,7 +961,7 @@ struct AccountAccessSheet: View {
                             EmailVerificationRequiredCard(
                                 email: userSessionStore.email,
                                 title: "Verify email to unlock member tools",
-                                message: "Confirm your email before applying for publishing access, subscriptions or member profile changes. This helps protect your account and Support follow-up.",
+                                message: "Confirm your email before applying for publishing access, subscriptions or organisation profile changes. This helps protect your account and Support follow-up.",
                                 resendAction: resendVerificationEmail,
                                 refreshAction: refreshVerificationStatus
                             )
@@ -2749,7 +2749,7 @@ struct BusinessPlansScreen: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
             }
-            .alert("Membership submitted", isPresented: $showMembershipSubmittedAlert) {
+            .alert("Organisation application submitted", isPresented: $showMembershipSubmittedAlert) {
                 Button("Done") {
                     dismiss()
                 }
@@ -2818,8 +2818,9 @@ struct BusinessPlansScreen: View {
                 }
             }
 
-            if let message {
-                SettingsInfoMessage(icon: "info.circle", title: "Member page status", message: message)
+            // Signed-in users see the latest update inside the Organisation page status card.
+            if let message, !userSessionStore.isSignedIn {
+                SettingsInfoMessage(icon: "info.circle", title: "Latest update", message: message)
             }
         }
     }
@@ -2844,7 +2845,7 @@ struct BusinessPlansScreen: View {
                 EmailVerificationRequiredCard(
                     email: userSessionStore.email,
                     title: "Email confirmation",
-                    message: "You can submit the membership application now. Email confirmation may still be needed later for account recovery, payment receipts or publishing tools.",
+                    message: "You can submit the organisation application now. Email confirmation may still be needed later for account recovery, payment receipts or publishing tools.",
                     resendAction: resendVerificationEmail,
                     refreshAction: refreshVerificationStatus
                 )
@@ -3185,7 +3186,7 @@ struct BusinessPlansScreen: View {
     private var profileCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-            Text("Member page editor")
+            Text("Organisation page editor")
                 .font(.headline.weight(.black))
                 .foregroundStyle(PCCTheme.ink)
                 Spacer()
@@ -3199,7 +3200,7 @@ struct BusinessPlansScreen: View {
                 }
             }
 
-            Text("This becomes the live page locals see when they tap your host profile. Use the web member page editor for profile photo, hero photo and positioning so the page matches what locals will see.")
+            Text("This becomes the live page locals see when they tap your host profile. Use the web organisation page editor for profile photo, hero photo and positioning so the page matches what locals will see.")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(PCCTheme.ink.opacity(0.62))
                 .lineSpacing(2)
@@ -3265,7 +3266,7 @@ struct BusinessPlansScreen: View {
                 Button {
                     showPublicMemberPage = true
                 } label: {
-                    Label("Preview public member page", systemImage: "person.crop.rectangle.stack")
+                    Label("Preview organisation page", systemImage: "person.crop.rectangle.stack")
                         .font(.headline.weight(.black))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -3394,7 +3395,7 @@ struct BusinessPlansScreen: View {
 
     private var statusCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Current status")
+            Text("Organisation page status")
                 .font(.headline.weight(.black))
                 .foregroundStyle(PCCTheme.ink)
 
@@ -3403,17 +3404,25 @@ struct BusinessPlansScreen: View {
             } else if let attention = accountState.subscriptionNeedingBackendAttention, let plan = attention.plan {
                 SettingsInfoMessage(icon: "exclamationmark.triangle.fill", title: "\(plan.title) needs backend confirmation", message: "Apple payment appears to have reached the backend, but the paid-through date is missing. Publishing stays locked until the backend returns the verified entitlement end date.")
             } else if let profile = accountState.profile, profile.memberStatus == .pendingReview {
-                SettingsInfoMessage(icon: "clock.badge.checkmark", title: "Application submitted", message: "Your membership application is pending review by Pōhutukawa Coast Calendar Support. We'll let you know when it has been reviewed.")
+                SettingsInfoMessage(icon: "clock.badge.checkmark", title: "Application submitted", message: "Your organisation application is pending review by Pōhutukawa Coast Calendar Support. We'll let you know when it has been reviewed.")
             } else if let profile = accountState.profile, profile.memberStatus == .approved {
                 SettingsInfoMessage(icon: "checkmark.seal.fill", title: "Approved - finish your page", message: profile.supportNote ?? "Add or check your profile image, hero image, bio and contact details, then complete the selected monthly subscription to activate publishing access.")
             } else if let profile = accountState.profile, profile.memberStatus == .rejected {
-                SettingsInfoMessage(icon: "exclamationmark.triangle.fill", title: "Needs changes", message: profile.rejectionReason ?? profile.supportNote ?? "Support requested changes before this member profile can be approved.")
+                SettingsInfoMessage(icon: "exclamationmark.triangle.fill", title: "Needs changes", message: profile.rejectionReason ?? profile.supportNote ?? "Support requested changes before this organisation profile can be approved.")
             } else if let profile = accountState.profile, profile.memberStatus == .suspended {
-                SettingsInfoMessage(icon: "pause.circle.fill", title: "Publishing suspended", message: profile.suspensionReason ?? profile.supportNote ?? "Support has paused publishing access for this member profile.")
+                SettingsInfoMessage(icon: "pause.circle.fill", title: "Publishing suspended", message: profile.suspensionReason ?? profile.supportNote ?? "Support has paused publishing access for this organisation profile.")
             } else if let localPlan = BusinessSubscriptionPlan.allCases.first(where: { purchaseService.purchasedProductIDs.contains($0.productID) }) {
                 SettingsInfoMessage(icon: "checkmark.circle.fill", title: "\(localPlan.title) purchased", message: "Apple reports this subscription active on this device. The app will verify it with the server and refresh publishing access.")
             } else {
-                SettingsInfoMessage(icon: "checkmark.seal", title: "No member application", message: "Submit a member profile and selected plan for Support approval.")
+                SettingsInfoMessage(icon: "checkmark.seal", title: "No organisation application", message: "Submit an organisation profile and selected plan for Support approval.")
+            }
+
+            if let message {
+                Text(message)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PCCTheme.ink.opacity(0.72))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Latest update: \(message)")
             }
 
             if !accountState.sponsorRequests.isEmpty {
@@ -3619,7 +3628,7 @@ struct BusinessPlansScreen: View {
             applicationPassword = ""
             applicationConfirmPassword = ""
             invalidMembershipFields.insert("accountEmail")
-            accountValidationMessage = "Check this email inbox to confirm your account, then sign in and submit the membership application."
+            accountValidationMessage = "Check this email inbox to confirm your account, then sign in and submit the organisation application."
             message = accountValidationMessage
             return
         } catch {
@@ -3633,7 +3642,7 @@ struct BusinessPlansScreen: View {
         await userSessionStore.refreshIfNeeded()
 
         guard let session = userSessionStore.session else {
-            message = "Account created. Sign in, then submit the membership application."
+            message = "Account created. Sign in, then submit the organisation application."
             return
         }
         let requestContext = userSessionStore.captureAccountContext()
@@ -3654,7 +3663,7 @@ struct BusinessPlansScreen: View {
             guard userSessionStore.isCurrent(requestContext) else { return }
             finishMembershipSubmission(
                 notificationsReady: notificationsReady,
-                messagePrefix: "Account created and membership submitted.",
+                messagePrefix: "Account created and organisation application submitted.",
                 emailVerificationNeeded: !session.isEmailVerified
             )
         } catch {
@@ -3667,7 +3676,7 @@ struct BusinessPlansScreen: View {
         if !userSessionStore.isEmailVerified,
            let profile = accountState.profile,
            profile.memberStatus == .approved {
-            message = "Verify your email before editing an approved member page."
+            message = "Verify your email before editing an approved organisation page."
             return
         }
         showValidation = true
@@ -3700,11 +3709,11 @@ struct BusinessPlansScreen: View {
             if wasFirstSubmission {
                 finishMembershipSubmission(
                     notificationsReady: notificationsReady,
-                    messagePrefix: "Membership submitted.",
+                    messagePrefix: "Organisation application submitted.",
                     emailVerificationNeeded: !activeSession.isEmailVerified
                 )
             } else {
-                message = "Member page saved."
+                message = "Organisation page saved."
             }
         } catch {
             handleMembershipSaveError(error)
@@ -3775,7 +3784,7 @@ struct BusinessPlansScreen: View {
             print("[Membership] public profile draft refresh failed for profileID=\(profileID): \(error)")
 #endif
             if accountState.profile != nil {
-                message = "Member page details could not be refreshed. Your membership application status is still shown here."
+                message = "Organisation page details could not be refreshed. Your organisation application status is still shown here."
             }
         }
     }
@@ -3796,7 +3805,7 @@ struct BusinessPlansScreen: View {
             || lowercased.contains("membership approval")
             || lowercased.contains("subscription state")
             || lowercased.contains("row-level security")) {
-            message = "The application details look valid, but the application could not be saved. Support should check the membership application rule."
+            message = "The application details look valid, but the application could not be saved. Support should check the organisation application rule."
             return
         }
 
@@ -3832,7 +3841,7 @@ struct BusinessPlansScreen: View {
            lowercased.contains("one field has a value the app cannot accept") || lowercased.contains("something in the form needs fixing") {
             invalidMembershipFields = trace.blockingFields
             message = trace.formIsValid
-                ? "The application details look valid, but the application could not be saved. Support should check the membership application rule."
+                ? "The application details look valid, but the application could not be saved. Support should check the organisation application rule."
                 : "The form needs one more required field before it can be saved."
             return
         }
@@ -3866,7 +3875,7 @@ struct BusinessPlansScreen: View {
         invalidMembershipFields = trace.blockingFields
 
         if invalidMembershipFields.contains("memberName") {
-            message = "Add the member name before submitting."
+            message = "Add the organisation name before submitting."
             return false
         }
 
@@ -3958,7 +3967,7 @@ struct BusinessPlansScreen: View {
         }
         guard draft.hasMinimumRequiredFields else {
             showValidation = true
-            message = "Finish the required member page details before paying."
+            message = "Finish the required organisation page details before paying."
             return
         }
         if accountState.profile == nil {
@@ -3966,7 +3975,7 @@ struct BusinessPlansScreen: View {
         }
         guard accountState.profile != nil else { return }
         guard accountState.canCompleteSubscription else {
-            message = "Support must approve this member profile before you can complete the subscription."
+            message = "Support must approve this organisation profile before you can complete the subscription."
             return
         }
         guard let session = userSessionStore.session else {
@@ -4157,22 +4166,22 @@ struct BusinessPlansScreen: View {
         draft.selectedPlan = plan
 
         guard userSessionStore.isSignedIn else {
-            message = "\(plan.title) selected. Fill in the member details below, then submit to create the account and apply."
+            message = "\(plan.title) selected. Fill in the organisation details below, then submit to create the account and apply."
             return
         }
 
         guard userSessionStore.isEmailVerified else {
-            message = "\(plan.title) selected. Verify your email before submitting the membership application."
+            message = "\(plan.title) selected. Verify your email before submitting the organisation application."
             return
         }
 
         guard accountState.profile != nil else {
-            message = "\(plan.title) selected. Fill in the member details below, then submit for Support approval."
+            message = "\(plan.title) selected. Fill in the organisation details below, then submit for Support approval."
             return
         }
 
         guard accountState.profile?.selectedPlan == plan else {
-            message = "\(plan.title) selected. Save your member page to update the requested plan."
+            message = "\(plan.title) selected. Save your organisation page to update the requested plan."
             return
         }
 
@@ -4215,7 +4224,7 @@ struct BusinessPlansScreen: View {
     private func promptSaveSelectedPlan(_ plan: BusinessSubscriptionPlan) {
         guard accountState.profile != nil else {
             draft.selectedPlan = plan
-            message = "\(plan.title) selected. Fill in the member details below, then submit for Support approval."
+            message = "\(plan.title) selected. Fill in the organisation details below, then submit for Support approval."
             return
         }
 
@@ -4419,7 +4428,7 @@ struct BusinessPlansScreen: View {
     private func finishHomePageSetup() async {
         guard let session = userSessionStore.session,
               let profile = accountState.profile else {
-            message = "Sign in again before saving your member page."
+            message = "Sign in again before saving your organisation page."
             return
         }
         let profileID = profile.id
@@ -4717,7 +4726,7 @@ struct BusinessPlansScreen: View {
         do {
             try await userSessionStore.refreshNow()
             message = userSessionStore.isEmailVerified
-                ? "Email verified. Member page tools are available."
+                ? "Email verified. Organisation page tools are available."
                 : "Still waiting for email confirmation."
         } catch {
             message = "Could not refresh account status. Please sign in again."

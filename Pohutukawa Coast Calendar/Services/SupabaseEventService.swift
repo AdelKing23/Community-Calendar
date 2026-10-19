@@ -79,7 +79,7 @@ enum SupabaseServiceError: LocalizedError {
                 return "We couldn’t confirm your publishing access. Refresh your member status and try again. Your listing is still here."
             }
             if message.contains("row-level security") && message.contains("business_profiles") {
-                return "This member profile could not be saved with this account. Sign in again, verify your email, then check the required member details. If it still fails, Support needs to review the membership state."
+                return "This organisation profile could not be saved with this account. Sign in again, verify your email, then check the required organisation details. If it still fails, Support needs to review the membership state."
             }
             if message.contains("member_notices") || message.contains("notices") {
                 return "This Notice can’t be published yet. Publishing Notices needs an approved membership and active subscription. You can save it as a draft or ask Support to check your member status."

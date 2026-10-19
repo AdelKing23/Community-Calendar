@@ -489,7 +489,7 @@ struct SupportDashboard: View {
             do {
                 loadedMemberProfiles = try await supportService.fetchMemberProfilesForSupport(accessToken: activeSession.accessToken)
             } catch {
-                issues.append("Member applications could not be loaded: \(error.pccUserFacingMessage)")
+                issues.append("Organisation applications could not be loaded: \(error.pccUserFacingMessage)")
             }
 
             do {
@@ -714,7 +714,7 @@ struct SupportDashboard: View {
             print("[SupportApproval] updateMemberProfile failed: \(error)")
             print("[SupportApproval] detail: \(error.pccUserFacingMessage)")
             #endif
-            loadError = "Could not update this member profile. If your session expired, log out and sign in again."
+            loadError = "Could not update this organisation profile. If your session expired, log out and sign in again."
         }
     }
 
@@ -743,7 +743,7 @@ struct SupportHeaderCard: View {
                         .font(.system(size: 34, weight: .black, design: .serif))
                         .foregroundStyle(PCCTheme.ink)
 
-                    Text("Review member applications, support messages, listings and edit requests.")
+                    Text("Review organisation applications, support messages, listings and edit requests.")
                         .pccCardBodyStyle()
                 }
 
@@ -1149,7 +1149,7 @@ struct MemberApplicationsPanel: View {
     var body: some View {
         SupportPanel(title: "Member Applications", icon: "checkmark.seal.fill", count: profiles.count, defaultExpanded: false) {
             if profiles.isEmpty {
-                Text("No member applications have been submitted yet.")
+                Text("No organisation applications have been submitted yet.")
                     .font(.body.weight(.medium))
                     .foregroundStyle(PCCTheme.ink.opacity(0.68))
             } else {

@@ -72,7 +72,7 @@ enum BusinessSubscriptionPlan: String, CaseIterable, Identifiable, Codable, Hash
         switch self {
         case .localBusiness:
             return [
-                "Verified member page",
+                "Verified organisation page",
                 "1 active listing or poll at a time",
                 "Basic insights: views, taps, saves and shares",
                 "Verified member badge",
@@ -83,7 +83,7 @@ enum BusinessSubscriptionPlan: String, CaseIterable, Identifiable, Codable, Hash
                 "Everything in Local Member",
                 "Up to 4 active listings or polls",
                 "Richer engagement analytics",
-                "Member page with optional contact details",
+                "Organisation page with optional contact details",
                 "Better audience insight reporting"
             ]
         case .sponsor:
