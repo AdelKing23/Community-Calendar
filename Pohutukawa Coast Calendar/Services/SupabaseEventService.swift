@@ -63,7 +63,16 @@ enum SupabaseServiceError: LocalizedError {
         return Self.translatedRawMessage(message, statusCode: statusCode) ?? Self.userFacingHTTPMessage(statusCode: statusCode)
     }
 
+    static let listingAllowanceFallbackMessage = "You've used this period's listing allowance. It resets when your plan renews."
+
     private static func translatedPostgRESTMessage(code: String, object: [String: Any]) -> String? {
+        if (object["message"] as? String)?.contains("listing_allowance_reached") == true {
+            if let hint = (object["hint"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !hint.isEmpty {
+                return hint
+            }
+            return listingAllowanceFallbackMessage
+        }
+
         let message = [
             object["message"] as? String,
             object["details"] as? String,
@@ -128,6 +137,10 @@ enum SupabaseServiceError: LocalizedError {
 
     private static func translatedRawMessage(_ message: String, statusCode: Int?) -> String? {
         let lowercased = message.lowercased()
+
+        if lowercased.contains("listing_allowance_reached") {
+            return listingAllowanceFallbackMessage
+        }
 
         if lowercased.contains("invalid login credentials") || lowercased.contains("invalid_grant") {
             return "Sign in failed. Check your email and password, then try again."
@@ -233,6 +246,32 @@ protocol BusinessAccountManaging {
     func uploadMemberProfileImage(data: Data, mimeType: String, kind: String, userID: UUID, accessToken: String) async throws -> String
     func deleteMemberProfileImage(path: String, accessToken: String) async throws
     func createFoundingSponsorRequest(profileID: UUID, package: FoundingSponsorPackage, notes: String?, ownerUserID: UUID, accessToken: String) async throws -> FoundingSponsorRequestRecord
+    func fetchListingAllowanceStatus(businessProfileID: UUID, accessToken: String) async throws -> ListingAllowanceStatus?
+}
+
+/// Result of the listing_allowance_status(p_business_id) RPC: new listings/polls allowed per paid billing period.
+struct ListingAllowanceStatus: Decodable, Equatable {
+    let periodStart: Date?
+    let used: Int
+    let allowance: Int
+    let remaining: Int
+    let resetsAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case periodStart = "period_start"
+        case used
+        case allowance
+        case remaining
+        case resetsAt = "resets_at"
+    }
+}
+
+private struct ListingAllowanceStatusRequest: Encodable {
+    let businessID: UUID
+
+    enum CodingKeys: String, CodingKey {
+        case businessID = "p_business_id"
+    }
 }
 
 protocol BusinessProfileFetching {
@@ -2267,6 +2306,20 @@ struct SupabaseEventService: EventListingSubmitting, UserListingFetching, Busine
 
     // Listing reports are stored in support_requests with topic "Listing report" (same as the web).
     // The event_reports table and submit_event_report RPC do not exist on the backend.
+    func fetchListingAllowanceStatus(businessProfileID: UUID, accessToken: String) async throws -> ListingAllowanceStatus? {
+        guard let url = rpcURL(functionName: "listing_allowance_status") else {
+            throw SupabaseServiceError.notConfigured
+        }
+        let request = try rpcRequest(
+            url: url,
+            body: ListingAllowanceStatusRequest(businessID: businessProfileID),
+            accessToken: accessToken
+        )
+        let (data, response) = try await session.data(for: request)
+        try validate(response, data: data)
+        return try decoder.decode([ListingAllowanceStatus].self, from: data).first
+    }
+
     func fetchEventReportsForSupport(accessToken: String) async throws -> [EventReportRecord] {
         guard var components = supportRequestsURLComponents else {
             throw SupabaseServiceError.notConfigured

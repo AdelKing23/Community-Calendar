@@ -1323,7 +1323,7 @@ struct MemberSubscriptionSupportSummary: View {
                             .background((subscription.isCurrentlyActive ? PCCTheme.leafGreen : PCCTheme.pohutukawaOrange).opacity(0.10), in: Capsule())
                     }
 
-                    SupportDetailRow(icon: "list.bullet.rectangle", title: "Active limit", value: "\(subscription.activeListingLimit) listings or polls")
+                    SupportDetailRow(icon: "list.bullet.rectangle", title: "Allowance", value: "\(subscription.activeListingLimit) new listings or polls per period")
                     SupportDetailRow(icon: "arrow.up.forward.circle", title: "Placement rank", value: "\(subscription.placementRank)")
                     SupportDetailRow(icon: "calendar.badge.clock", title: "Period end", value: subscription.currentPeriodEnd?.formatted(.dateTime.day().month().year().hour().minute()) ?? "No expiry from Apple yet")
                     SupportDetailRow(icon: "number", title: "Apple original", value: subscription.appleOriginalTransactionID?.nilIfEmpty ?? "Not recorded")

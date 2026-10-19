@@ -73,7 +73,7 @@ enum BusinessSubscriptionPlan: String, CaseIterable, Identifiable, Codable, Hash
         case .localBusiness:
             return [
                 "Verified organisation page",
-                "1 active listing or poll at a time",
+                "1 new listing or poll each billing period",
                 "Basic insights: views, taps, saves and shares",
                 "Verified member badge",
                 "Edit or remove your own listings and polls"
@@ -81,14 +81,14 @@ enum BusinessSubscriptionPlan: String, CaseIterable, Identifiable, Codable, Hash
         case .growth:
             return [
                 "Everything in Local Member",
-                "Up to 4 active listings or polls",
+                "Up to 4 new listings or polls each billing period",
                 "Richer engagement analytics",
                 "Organisation page with optional contact details",
                 "Better audience insight reporting"
             ]
         case .sponsor:
             return [
-                "Up to 8 active listings or polls",
+                "Up to 8 new listings or polls each billing period",
                 "Community Partner badge",
                 "Priority member placement",
                 "Best available insights package"

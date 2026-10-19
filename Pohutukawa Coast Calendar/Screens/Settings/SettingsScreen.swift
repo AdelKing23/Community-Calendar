@@ -2620,6 +2620,7 @@ struct BusinessPlansScreen: View {
     @State private var serverConfirmedPublicDraft = PublicMemberProfileDraft()
     @State private var publicProfile: PublicBusinessProfileRecord?
     @State private var accountState = BusinessAccountState.empty
+    @State private var listingAllowance: ListingAllowanceStatus?
     @State private var isLoading = false
     @State private var isSaving = false
     @State private var isPurchasing = false
@@ -3376,7 +3377,7 @@ struct BusinessPlansScreen: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(draft.selectedPlan == plan ? PCCTheme.leafGreen : PCCTheme.leafGreen.opacity(0.10), in: Capsule())
-                        Text("\(plan.activeListingLimit) active listing\(plan.activeListingLimit == 1 ? "" : "s") or poll\(plan.activeListingLimit == 1 ? "" : "s")")
+                        Text("\(plan.activeListingLimit) new listing\(plan.activeListingLimit == 1 ? "" : "s") or poll\(plan.activeListingLimit == 1 ? "" : "s") per period")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(PCCTheme.ink.opacity(0.55))
                     }
@@ -3393,6 +3394,49 @@ struct BusinessPlansScreen: View {
         }
     }
 
+    private var listingAllowanceTaskKey: String {
+        guard let profileID = accountState.profile?.id, let active = accountState.activeSubscription else { return "none" }
+        return "\(profileID.uuidString)|\(active.id.uuidString)|\(active.currentPeriodEnd?.timeIntervalSince1970 ?? 0)"
+    }
+
+    /// "New listings this period: X of N · resets <date>". Falls back to the plan allowance if the RPC is unavailable.
+    @ViewBuilder
+    private func listingAllowanceLine(fallbackAllowance: Int) -> some View {
+        Group {
+            if let allowance = listingAllowance {
+                let resets = allowance.resetsAt.map { " · resets \($0.formatted(.dateTime.day().month(.wide).year()))" } ?? ""
+                Label("New listings this period: \(allowance.used) of \(allowance.allowance)\(resets)", systemImage: "calendar.badge.plus")
+                    .foregroundStyle(allowance.remaining > 0 ? PCCTheme.leafGreen : PCCTheme.pohutukawaOrange)
+            } else {
+                Label("New listings each billing period: \(fallbackAllowance)", systemImage: "calendar.badge.plus")
+                    .foregroundStyle(PCCTheme.ink.opacity(0.62))
+            }
+        }
+        .font(.caption.weight(.bold))
+        .fixedSize(horizontal: false, vertical: true)
+        .task(id: listingAllowanceTaskKey) {
+            await loadListingAllowance()
+        }
+    }
+
+    @MainActor
+    private func loadListingAllowance() async {
+        guard let profileID = accountState.profile?.id,
+              accountState.activeSubscription != nil,
+              let session = userSessionStore.session else {
+            listingAllowance = nil
+            return
+        }
+        do {
+            listingAllowance = try await service.fetchListingAllowanceStatus(businessProfileID: profileID, accessToken: session.accessToken)
+        } catch {
+            listingAllowance = nil
+#if DEBUG
+            print("[Membership] listing_allowance_status unavailable: \(error)")
+#endif
+        }
+    }
+
     private var statusCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Organisation page status")
@@ -3400,7 +3444,8 @@ struct BusinessPlansScreen: View {
                 .foregroundStyle(PCCTheme.ink)
 
             if let active = accountState.activeSubscription, let plan = active.plan {
-                SettingsInfoMessage(icon: "checkmark.seal.fill", title: "\(plan.title) active", message: "Subscription status is \(active.status). Limit: \(active.activeListingLimit) active listings or polls.")
+                SettingsInfoMessage(icon: "checkmark.seal.fill", title: "\(plan.title) active", message: "Subscription status is \(active.status). Allowance: \(active.activeListingLimit) new listings or polls each billing period.")
+                listingAllowanceLine(fallbackAllowance: active.activeListingLimit)
             } else if let attention = accountState.subscriptionNeedingBackendAttention, let plan = attention.plan {
                 SettingsInfoMessage(icon: "exclamationmark.triangle.fill", title: "\(plan.title) needs backend confirmation", message: "Apple payment appears to have reached the backend, but the paid-through date is missing. Publishing stays locked until the backend returns the verified entitlement end date.")
             } else if let profile = accountState.profile, profile.memberStatus == .pendingReview {
