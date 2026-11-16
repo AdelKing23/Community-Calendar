@@ -6464,7 +6464,6 @@ function SupportAdminPanel({ profiles, subscriptions, listings, memberNotices, r
   const queuedNotifications = notifications.filter((notification) => notification.push_status === "queued");
   const activeSubscriptions = subscriptions.filter((subscription) => ["active", "trialing"].includes(subscription.status));
   const [memberReviewNotes, setMemberReviewNotes] = useState<Record<string, string>>({});
-  const [hqTab, setHqTab] = useState<"apps" | "listings" | "notices" | "inbox" | "reports" | "edits" | "alerts" | "audit">("listings");
   // TEMP_BRIDGE: listing reports arrive as support_requests with topic "Listing report".
   const isListingReport = (request: SupportRequest) => request.topic === "Listing report";
 
@@ -6514,185 +6513,286 @@ function SupportAdminPanel({ profiles, subscriptions, listings, memberNotices, r
     };
   }
 
-  return (
-    <div className="panel panel--wide">
-      <div className="hq-layout">
-      <nav className="hq-side" aria-label="Support queues">
-        <button type="button" aria-pressed={hqTab === "listings"} onClick={() => setHqTab("listings")}>Pending Listings <span>{pendingListings.length}</span></button>
-        <button type="button" aria-pressed={hqTab === "reports"} onClick={() => setHqTab("reports")}>Listing Reports <span>{openSupportRequests.filter(isListingReport).length}</span></button>
-        <button type="button" aria-pressed={hqTab === "edits"} onClick={() => setHqTab("edits")}>Change Requests <span>{pendingChangeRequests.length}</span></button>
-        <button type="button" aria-pressed={hqTab === "apps"} onClick={() => setHqTab("apps")}>Member Applications <span>{pendingProfiles.length}</span></button>
-        <button type="button" aria-pressed={hqTab === "inbox"} onClick={() => setHqTab("inbox")}>Support Inbox <span>{openSupportRequests.filter((r) => !isListingReport(r)).length}</span></button>
-        <button type="button" aria-pressed={hqTab === "notices"} onClick={() => setHqTab("notices")}>Notices <span>{publishedNotices.length}</span></button>
-        <button type="button" aria-pressed={hqTab === "alerts"} onClick={() => setHqTab("alerts")}>Alerts <span>{failedNotifications.length + queuedNotifications.length}</span></button>
-        <button type="button" aria-pressed={hqTab === "audit"} onClick={() => setHqTab("audit")}>Audit</button>
-        {onShowPublic ? <button type="button" className="hq-side__public" onClick={onShowPublic}>Public app</button> : null}
-        {onSignOut ? <button type="button" className="hq-side__public" onClick={onSignOut}>Sign out</button> : null}
-      </nav>
-      <div className="hq-main">
-      <details className="hq-panel" open hidden={hqTab !== "apps"}>
-      <summary>Member Applications <span>{pendingProfiles.length}</span></summary>
-      <p className="panel-note">Pending applications only.</p>
-      {pendingProfiles.length === 0 ? <p className="panel-note">No member applications have been submitted yet.</p> : null}
-      {pendingProfiles.map((profile) => (
-        <div className="review-card" key={profile.id}>
-          <strong>{profile.business_name}</strong>
-          <span>{profile.status}</span>
-          <p>{profile.about}</p>
-          <div className="review-detail-grid">
-            <p><strong>Contact</strong><span>{profile.contact_name ?? "Not supplied"}</span></p>
-            <p><strong>Email</strong><span>{profile.contact_email}</span></p>
-            <p><strong>Phone</strong><span>{profile.phone ?? "Not supplied"}</span></p>
-            <p><strong>Website</strong><span>{profile.website ?? "Not supplied"}</span></p>
-            <p><strong>Area</strong><span>{areaLabel(profile.area_scope_id)}</span></p>
-            <p><strong>Plan</strong><span>{profile.selected_plan_id ?? "local_business"}</span></p>
-          </div>
-          <p className="panel-note">
-            {subscriptionsByProfile.get(profile.id)?.[0]
-              ? `Payment: ${subscriptionsByProfile.get(profile.id)?.[0].plan_id} · ${subscriptionsByProfile.get(profile.id)?.[0].status}`
-              : "Payment: no subscription record yet"}
-          </p>
-          {profile.support_note ? <p className="panel-note">Last Support note: {profile.support_note}</p> : null}
-          <label className="full">
-            Support note
-            <textarea
-              value={memberReviewNote(profile)}
-              onChange={(event) => updateMemberReviewNote(profile.id, event.target.value)}
-              placeholder="Optional note for approval, or what needs changing before approval."
-            />
-          </label>
-          <div className="action-row">
-            <button disabled={busy} onClick={() => onUpdate("business_profiles", profile.id, reviewPatch(profile, "approved"))}>Approve</button>
-            <button disabled={busy} onClick={() => onUpdate("business_profiles", profile.id, reviewPatch(profile, "rejected"))}>Request changes</button>
-            <button disabled={busy} onClick={() => onUpdate("business_profiles", profile.id, reviewPatch(profile, "suspended"))}>Suspend</button>
-          </div>
-        </div>
-      ))}
-      </details>
-      <details className="hq-panel" open hidden={hqTab !== "listings"}>
-      <summary>Pending listings <span>{pendingListings.length}</span></summary>
-      {pendingListings.length === 0 ? <p className="panel-note">No listings waiting.</p> : null}
-      {pendingListings.map((listing) => (
-        <div className="review-card" key={listing.id}>
-          <strong>{listing.title}</strong>
-          <span>{listing.status}</span>
-          <p>{listing.short_description || listing.long_description || "No description supplied."}</p>
-          <p className="panel-note">{listing.category} · {listing.location_display_name ?? listing.venue ?? listing.town ?? "No place"}</p>
+  const inboxRequests = requests.filter((r) => !isListingReport(r));
+  const reportRequests = requests.filter(isListingReport);
+  const publishedListings = listings
+    .filter((listing) => listing.status === "published")
+    .slice()
+    .sort((a, b) => (a.start_at ?? "").localeCompare(b.start_at ?? ""));
 
-          <div className="action-row">
-            <button disabled={busy} onClick={() => onUpdate("events", listing.id, { status: "published" })}>Publish</button>
-            <button disabled={busy} onClick={() => onUpdate("events", listing.id, { status: "rejected" })}>Reject</button>
-            <button disabled={busy} onClick={() => onUpdate("events", listing.id, { status: "archived" })}>Archive</button>
+  function requestAuthor(request: SupportRequest) {
+    const owner = request.submitted_by ? profiles.find((profile) => profile.owner_user_id === request.submitted_by) : undefined;
+    return owner?.contact_name || owner?.business_name || (request.submitted_by ? `user ${request.submitted_by.slice(0, 8)}` : "unknown user");
+  }
+
+  function requestCard(request: SupportRequest) {
+    return (
+      <div className="sd-item" key={request.id}>
+        <div className="sd-item__head">
+          <div>
+            <h4 className="sd-item__title">{request.topic}</h4>
+            <p className="sd-item__meta">
+              From {requestAuthor(request)} · {supportStamp(request.created_at)}
+              {request.listing_reference ? ` · listing ${request.listing_reference}` : ""}
+            </p>
           </div>
+          <span className="sd-pill">{sdStatusLabel(request.status)}</span>
         </div>
-      ))}
-      </details>
-      <details className="hq-panel" open hidden={hqTab !== "notices"}>
-      <summary>Member Notices <span>{publishedNotices.length}</span></summary>
-      <h4 className="sr-only">Member Notices</h4>
-      <p className="panel-note">Weekly letters and member updates. Archive anything that should not remain visible while you review it.</p>
-      {memberNotices.length === 0 ? <p className="panel-note">No member Notices yet.</p> : memberNotices.map((notice) => (
-        <div className="review-card" key={notice.id}>
-          <strong>{notice.title}</strong>
-          <span>{notice.status}</span>
-          <p>{notice.summary ?? notice.body ?? "No summary supplied."}</p>
-          <div className="review-detail-grid">
-            <p><strong>Template</strong><span>{notice.template_style.replaceAll("_", " ")}</span></p>
-            <p><strong>Created</strong><span>{formatDate(notice.created_at)}</span></p>
-            <p><strong>Published</strong><span>{notice.published_at ? formatDate(notice.published_at) : "Not published"}</span></p>
-            <p><strong>Member</strong><span>{profiles.find((profile) => profile.id === notice.business_profile_id)?.business_name ?? notice.business_profile_id}</span></p>
-          </div>
-          <div className="action-row">
-            <button disabled={busy || notice.status === "published"} onClick={() => onUpdate("member_notices", notice.id, { status: "published" })}>Publish</button>
-            <button disabled={busy || notice.status === "archived"} onClick={() => onUpdate("member_notices", notice.id, { status: "archived" })}>Archive</button>
-          </div>
+        <p className="sd-item__body">{request.message}</p>
+        <div className="sd-actions">
+          <button type="button" className="sd-btn sd-btn--orange" disabled={busy} onClick={() => onUpdate("support_requests", request.id, { status: "in_review" })}>In review</button>
+          <button type="button" className="sd-btn sd-btn--grey" disabled={busy} onClick={() => onUpdate("support_requests", request.id, { status: "closed" })}>Close</button>
         </div>
-      ))}
-      </details>
-      <details className="hq-panel" open hidden={hqTab !== "inbox" && hqTab !== "reports"}>
-      <summary>{hqTab === "reports" ? "Listing Reports" : "Support Inbox"} <span>{openSupportRequests.filter((r) => (hqTab === "reports") === isListingReport(r)).length}</span></summary>
-      {requests.filter((r) => (hqTab === "reports") === isListingReport(r)).length === 0 ? <p className="panel-note">{hqTab === "reports" ? "No listing reports yet." : "No support messages yet."}</p> : null}
-      {requests.filter((r) => (hqTab === "reports") === isListingReport(r)).map((request) => (
-        <div className="review-card" key={request.id}>
-          <strong>{request.topic}</strong>
-          <span>{request.status}</span>
-          <small className="support-inbox__author">
-            From {(request.submitted_by && profiles.find((profile) => profile.owner_user_id === request.submitted_by)?.contact_name) || (request.submitted_by && profiles.find((profile) => profile.owner_user_id === request.submitted_by)?.business_name) || (request.submitted_by ? `user ${request.submitted_by.slice(0, 8)}` : "unknown user")} · {supportStamp(request.created_at)}
-            {request.listing_reference ? ` · listing ${request.listing_reference}` : ""}
-          </small>
-          <p>{request.message}</p>
-          <div className="action-row">
-            <button disabled={busy} onClick={() => onUpdate("support_requests", request.id, { status: "in_review" })}>In review</button>
-            <button disabled={busy} onClick={() => onUpdate("support_requests", request.id, { status: "closed" })}>Close</button>
-          </div>
-        </div>
-      ))}
-      </details>
-      <details className="hq-panel" open hidden={hqTab !== "edits"}>
-      <summary>Edit requests <span>{pendingChangeRequests.length}</span></summary>
-      {changeRequests.map((request) => (
-        <div className="review-card" key={request.id}>
-          <strong>{request.events?.title ?? request.change_type}</strong>
-          <span>{request.status}</span>
-          <p>{request.requester_note ?? "No requester note supplied."}</p>
-          <div className="action-row">
-            <button disabled={busy} onClick={() => onUpdate("event_change_requests", request.id, {
-              status: "applied",
-              review_reason: "approved_applied",
-              reviewed_at: new Date().toISOString(),
-              applied_at: new Date().toISOString(),
-              support_note: "Applied by Support.",
-            })}>Mark applied</button>
-            <button disabled={busy} onClick={() => onUpdate("event_change_requests", request.id, {
-              status: "rejected",
-              review_reason: "other",
-              reviewed_at: new Date().toISOString(),
-              support_note: "Not approved by Support.",
-            })}>Reject</button>
-          </div>
-        </div>
-      ))}
-      </details>
-      <details className="hq-panel" open hidden={hqTab !== "alerts"}>
-      <summary>Notifications</summary>
-      <h4 className="sr-only">Notifications</h4>
-      <p className="panel-note">In-app/web notifications and push state. Push retry controls should stay server-side in the future operator workstation so secrets never enter the browser.</p>
-      {notifications.length === 0 ? <p className="panel-note">No notifications yet.</p> : notifications.slice(0, 20).map((notification) => (
-        <div className="review-card" key={notification.id}>
-          <strong>{notification.title}</strong>
-          <span>{notification.push_status ?? "queued"}</span>
-          <p>{notification.body}</p>
-          <div className="review-detail-grid">
-            <p><strong>Type</strong><span>{notification.notification_type}</span></p>
-            <p><strong>Created</strong><span>{formatDate(notification.created_at)}</span></p>
-            <p><strong>Attempts</strong><span>{notification.push_attempts ?? 0}</span></p>
-            <p><strong>Sent</strong><span>{notification.push_sent_at ? formatDate(notification.push_sent_at) : "Not sent"}</span></p>
-          </div>
-          {notification.push_error ? <p className="panel-note">Push error: {notification.push_error}</p> : null}
-        </div>
-      ))}
-      </details>
-      <details className="hq-panel" open hidden={hqTab !== "audit"}>
-      <summary>Audit trail</summary>
-      <h4 className="sr-only">Audit trail</h4>
-      {auditEvents.length === 0 ? <p className="panel-note">No support audit events yet.</p> : auditEvents.slice(0, 24).map((event) => (
-        <div className="review-card" key={event.id}>
-          <strong>{event.action}</strong>
-          <span>{event.entity_table}</span>
-          <div className="review-detail-grid">
-            <p><strong>When</strong><span>{formatDate(event.created_at)}</span></p>
-            <p><strong>Entity</strong><span>{event.entity_id}</span></p>
-            <p><strong>Actor</strong><span>{event.actor_user_id ?? "System"}</span></p>
-            <p><strong>Reason</strong><span>{event.reason ?? "Not supplied"}</span></p>
-          </div>
-        </div>
-      ))}
-      </details>
       </div>
-      </div>
+    );
+  }
+
+  return (
+    <div className="sd panel--wide">
+      <header className="sd-header">
+        <div className="sd-header__row">
+          <div>
+            <h2 className="sd-header__title">Support Dashboard</h2>
+            <p className="sd-header__body">Review member applications, support messages, listings and edit requests.</p>
+          </div>
+          {onSignOut ? (
+            <button type="button" className="sd-icon-btn" aria-label="Sign out" title="Sign out" onClick={onSignOut}>
+              <SdIcon name="logout" />
+            </button>
+          ) : null}
+        </div>
+        <div className="sd-header__meta">
+          <p>Private review details are visible only after owner login.</p>
+          {onShowPublic ? <button type="button" className="sd-link-btn" onClick={onShowPublic}>Public app</button> : null}
+        </div>
+      </header>
+
+      <SdSection icon="inbox" title="Support Inbox" count={openSupportRequests.filter((r) => !isListingReport(r)).length}>
+        {inboxRequests.length === 0 ? <p className="sd-empty">No support messages yet.</p> : inboxRequests.map(requestCard)}
+      </SdSection>
+
+      <SdSection icon="flag" title="Listing Reports" count={openSupportRequests.filter(isListingReport).length}>
+        {reportRequests.length === 0 ? <p className="sd-empty">No listing reports yet.</p> : reportRequests.map(requestCard)}
+      </SdSection>
+
+      <SdSection icon="seal" title="Member Applications" count={pendingProfiles.length}>
+        <p className="sd-note">Pending applications only.</p>
+        {pendingProfiles.length === 0 ? <p className="sd-empty">No member applications have been submitted yet.</p> : null}
+        {pendingProfiles.map((profile) => (
+          <div className="sd-item" key={profile.id}>
+            <div className="sd-item__head">
+              <h4 className="sd-item__title">{profile.business_name}</h4>
+              <span className="sd-pill">{sdStatusLabel(profile.status)}</span>
+            </div>
+            {profile.about ? <p className="sd-item__body">{profile.about}</p> : null}
+            <dl className="sd-details">
+              <div><dt>Contact</dt><dd>{profile.contact_name ?? "Not supplied"}</dd></div>
+              <div><dt>Email</dt><dd>{profile.contact_email}</dd></div>
+              <div><dt>Phone</dt><dd>{profile.phone ?? "Not supplied"}</dd></div>
+              <div><dt>Website</dt><dd>{profile.website ?? "Not supplied"}</dd></div>
+              <div><dt>Area</dt><dd>{areaLabel(profile.area_scope_id)}</dd></div>
+              <div><dt>Plan</dt><dd>{profile.selected_plan_id ?? "local_business"}</dd></div>
+            </dl>
+            <p className="sd-note">
+              {subscriptionsByProfile.get(profile.id)?.[0]
+                ? `Payment: ${subscriptionsByProfile.get(profile.id)?.[0].plan_id} · ${subscriptionsByProfile.get(profile.id)?.[0].status}`
+                : "Payment: no subscription record yet"}
+            </p>
+            {profile.support_note ? <p className="sd-note">Last Support note: {profile.support_note}</p> : null}
+            <label className="sd-field">
+              Support note
+              <textarea
+                value={memberReviewNote(profile)}
+                onChange={(event) => updateMemberReviewNote(profile.id, event.target.value)}
+                placeholder="Optional note for approval, or what needs changing before approval."
+              />
+            </label>
+            <div className="sd-actions">
+              <button type="button" className="sd-btn sd-btn--green" disabled={busy} onClick={() => onUpdate("business_profiles", profile.id, reviewPatch(profile, "approved"))}>Approve</button>
+              <button type="button" className="sd-btn sd-btn--orange" disabled={busy} onClick={() => onUpdate("business_profiles", profile.id, reviewPatch(profile, "rejected"))}>Request changes</button>
+              <button type="button" className="sd-btn sd-btn--red" disabled={busy} onClick={() => onUpdate("business_profiles", profile.id, reviewPatch(profile, "suspended"))}>Suspend</button>
+            </div>
+          </div>
+        ))}
+      </SdSection>
+
+      <SdSection icon="tray" title="Pending Listings" count={pendingListings.length}>
+        {pendingListings.length === 0 ? <p className="sd-empty">No listings waiting.</p> : null}
+        {pendingListings.map((listing) => (
+          <div className="sd-item" key={listing.id}>
+            <div className="sd-item__head">
+              <div>
+                <h4 className="sd-item__title">{listing.title}</h4>
+                <p className="sd-item__meta">{listing.category} · {listing.location_display_name ?? listing.venue ?? listing.town ?? "No place"}</p>
+              </div>
+              <span className="sd-pill">{sdStatusLabel(listing.status)}</span>
+            </div>
+            <p className="sd-item__body">{listing.short_description || listing.long_description || "No description supplied."}</p>
+            <div className="sd-actions">
+              <button type="button" className="sd-btn sd-btn--green" disabled={busy} onClick={() => onUpdate("events", listing.id, { status: "published" })}>Publish</button>
+              <button type="button" className="sd-btn sd-btn--red" disabled={busy} onClick={() => onUpdate("events", listing.id, { status: "rejected" })}>Reject</button>
+              <button type="button" className="sd-btn sd-btn--grey" disabled={busy} onClick={() => onUpdate("events", listing.id, { status: "archived" })}>Archive</button>
+            </div>
+          </div>
+        ))}
+      </SdSection>
+
+      <SdSection icon="edit" title="Change Requests" count={pendingChangeRequests.length}>
+        {changeRequests.length === 0 ? <p className="sd-empty">No change requests yet.</p> : null}
+        {changeRequests.map((request) => (
+          <div className="sd-item" key={request.id}>
+            <div className="sd-item__head">
+              <h4 className="sd-item__title">{request.events?.title ?? request.change_type}</h4>
+              <span className="sd-pill">{sdStatusLabel(request.status)}</span>
+            </div>
+            <p className="sd-item__body">{request.requester_note ?? "No requester note supplied."}</p>
+            <div className="sd-actions">
+              <button type="button" className="sd-btn sd-btn--green" disabled={busy} onClick={() => onUpdate("event_change_requests", request.id, {
+                status: "applied",
+                review_reason: "approved_applied",
+                reviewed_at: new Date().toISOString(),
+                applied_at: new Date().toISOString(),
+                support_note: "Applied by Support.",
+              })}>Mark applied</button>
+              <button type="button" className="sd-btn sd-btn--red" disabled={busy} onClick={() => onUpdate("event_change_requests", request.id, {
+                status: "rejected",
+                review_reason: "other",
+                reviewed_at: new Date().toISOString(),
+                support_note: "Not approved by Support.",
+              })}>Reject</button>
+            </div>
+          </div>
+        ))}
+      </SdSection>
+
+      <SdSection icon="calendar" title="Published Events" count={publishedListings.length}>
+        {publishedListings.length === 0 ? <p className="sd-empty">No listings in this section.</p> : publishedListings.slice(0, 8).map((listing) => (
+          <div className="sd-item sd-item--row" key={listing.id}>
+            <div>
+              <h4 className="sd-item__title sd-item__title--small">{listing.title}</h4>
+              <p className="sd-item__meta">{listing.location_display_name ?? listing.town ?? "No place"}{listing.venue ? ` · ${listing.venue}` : ""}</p>
+              <p className="sd-item__date">{listing.start_at ? formatDate(listing.start_at) : "No date"}</p>
+            </div>
+            <span className="sd-item__state">{sdStatusLabel(listing.status)}</span>
+          </div>
+        ))}
+        {publishedListings.length > 8 ? <p className="sd-note">Showing the next 8 of {publishedListings.length}.</p> : null}
+      </SdSection>
+
+      <SdSection icon="notice" title="Member Notices" count={publishedNotices.length}>
+        <p className="sd-note">Weekly letters and member updates. Archive anything that should not remain visible while you review it.</p>
+        {memberNotices.length === 0 ? <p className="sd-empty">No member Notices yet.</p> : memberNotices.map((notice) => (
+          <div className="sd-item" key={notice.id}>
+            <div className="sd-item__head">
+              <h4 className="sd-item__title">{notice.title}</h4>
+              <span className="sd-pill">{sdStatusLabel(notice.status)}</span>
+            </div>
+            <p className="sd-item__body">{notice.summary ?? notice.body ?? "No summary supplied."}</p>
+            <dl className="sd-details">
+              <div><dt>Template</dt><dd>{notice.template_style.replaceAll("_", " ")}</dd></div>
+              <div><dt>Created</dt><dd>{formatDate(notice.created_at)}</dd></div>
+              <div><dt>Published</dt><dd>{notice.published_at ? formatDate(notice.published_at) : "Not published"}</dd></div>
+              <div><dt>Member</dt><dd>{profiles.find((profile) => profile.id === notice.business_profile_id)?.business_name ?? notice.business_profile_id}</dd></div>
+            </dl>
+            <div className="sd-actions">
+              <button type="button" className="sd-btn sd-btn--green" disabled={busy || notice.status === "published"} onClick={() => onUpdate("member_notices", notice.id, { status: "published" })}>Publish</button>
+              <button type="button" className="sd-btn sd-btn--grey" disabled={busy || notice.status === "archived"} onClick={() => onUpdate("member_notices", notice.id, { status: "archived" })}>Archive</button>
+            </div>
+          </div>
+        ))}
+      </SdSection>
+
+      <SdSection icon="bell" title="Notifications" count={failedNotifications.length + queuedNotifications.length}>
+        <p className="sd-note">In-app/web notifications and push state. Push retry controls should stay server-side in the future operator workstation so secrets never enter the browser.</p>
+        {notifications.length === 0 ? <p className="sd-empty">No notifications yet.</p> : notifications.slice(0, 20).map((notification) => (
+          <div className="sd-item" key={notification.id}>
+            <div className="sd-item__head">
+              <h4 className="sd-item__title">{notification.title}</h4>
+              <span className="sd-pill">{sdStatusLabel(notification.push_status ?? "queued")}</span>
+            </div>
+            <p className="sd-item__body">{notification.body}</p>
+            <dl className="sd-details">
+              <div><dt>Type</dt><dd>{notification.notification_type}</dd></div>
+              <div><dt>Created</dt><dd>{formatDate(notification.created_at)}</dd></div>
+              <div><dt>Attempts</dt><dd>{notification.push_attempts ?? 0}</dd></div>
+              <div><dt>Sent</dt><dd>{notification.push_sent_at ? formatDate(notification.push_sent_at) : "Not sent"}</dd></div>
+            </dl>
+            {notification.push_error ? <p className="sd-note">Push error: {notification.push_error}</p> : null}
+          </div>
+        ))}
+      </SdSection>
+
+      <SdSection icon="clock" title="Audit trail">
+        {auditEvents.length === 0 ? <p className="sd-empty">No support audit events yet.</p> : auditEvents.slice(0, 24).map((event) => (
+          <div className="sd-item" key={event.id}>
+            <div className="sd-item__head">
+              <h4 className="sd-item__title">{event.action}</h4>
+              <span className="sd-pill">{event.entity_table}</span>
+            </div>
+            <dl className="sd-details">
+              <div><dt>When</dt><dd>{formatDate(event.created_at)}</dd></div>
+              <div><dt>Entity</dt><dd>{event.entity_id}</dd></div>
+              <div><dt>Actor</dt><dd>{event.actor_user_id ?? "System"}</dd></div>
+              <div><dt>Reason</dt><dd>{event.reason ?? "Not supplied"}</dd></div>
+            </dl>
+          </div>
+        ))}
+      </SdSection>
+
+      <p className="sd-footer">Pending listings and edit requests wait here. Owner remove archives immediately. Published listings stay on the board until dates end or an owner archives them.</p>
     </div>
   );
 }
+
+// t233: web Support Dashboard pieces, matching iOS SupportPanel / SupportHeaderCard (SupportAdminScreen.swift).
+function sdStatusLabel(status: string) {
+  const text = status.replaceAll("_", " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+type SdIconName = "inbox" | "flag" | "seal" | "tray" | "edit" | "calendar" | "notice" | "bell" | "clock" | "logout" | "chevron";
+
+function SdIcon({ name }: { name: SdIconName }) {
+  const paths: Record<SdIconName, React.ReactNode> = {
+    inbox: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
+    flag: <><path d="M5 21V4" /><path d="M5 4h12l-2 4 2 4H5" /></>,
+    seal: <><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></>,
+    tray: <><path d="M3 13h5l1 3h6l1-3h5" /><path d="M5 5h14l2 8v6H3v-6z" /></>,
+    edit: <><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M9 15v-2l6-6 2 2-6 6z" /></>,
+    calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /><path d="m9 15 2 2 4-4" /></>,
+    notice: <><path d="M6 3h9l4 4v14H6z" /><path d="M9 12h7M9 16h7" /></>,
+    bell: <><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 20a2 2 0 0 0 4 0" /></>,
+    clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+    logout: <><path d="M10 4H5v16h5" /><path d="m14 8 4 4-4 4M18 12H9" /></>,
+    chevron: <path d="m6 9 6 6 6-6" />,
+  };
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {paths[name]}
+    </svg>
+  );
+}
+
+function SdSection({ icon, title, count = 0, defaultOpen = false, children }: {
+  icon: SdIconName;
+  title: string;
+  count?: number;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <details className="sd-section" open={defaultOpen || undefined}>
+      <summary>
+        <span className="sd-section__icon"><SdIcon name={icon} /></span>
+        <span className="sd-section__title">{title}</span>
+        {count > 0 ? <span className="sd-badge">{count}</span> : null}
+        <span className="sd-chev"><SdIcon name="chevron" /></span>
+      </summary>
+      <div className="sd-section__body">{children}</div>
+    </details>
+  );
+}
+
 
 function OpsMetric({ title, value, detail, tone }: {
   title: string;

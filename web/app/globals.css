@@ -1991,3 +1991,102 @@ button.listing-detail__organiser em { display: block; font-style: normal; font-s
   color: var(--pcc-text);
 }
 .panel .eyebrow, .account-panel .eyebrow, .listing-detail__eyebrow, .panel-note { color: var(--pcc-text) !important; opacity: 1; }
+
+/* t233: Support Dashboard aligned with iOS (SupportAdminScreen.swift: SupportHeaderCard, SupportPanel,
+   cream item cards, SupportStatusButton). Scoped to .sd so nothing else changes. */
+.sd { display: grid; gap: 18px; width: 100%; max-width: 760px; margin: 0 auto; color: var(--pcc-text, #3a403e); }
+.sd-header,
+.sd-section {
+  background: var(--pcc-card, rgba(255, 255, 255, 0.94));
+  border: 1px solid var(--pcc-card-stroke, rgba(255, 255, 255, 0.92));
+  border-radius: var(--pcc-radius-card, 24px);
+  box-shadow: var(--pcc-card-shadow, 0 10px 36px rgba(10, 31, 26, 0.08));
+}
+.sd-header { padding: 20px; }
+.sd-header__row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.sd-header__title {
+  margin: 0 0 6px;
+  font-family: var(--pcc-font-serif, "New York", ui-serif, Georgia, serif);
+  font-size: 2.125rem;
+  font-weight: 900;
+  line-height: 1.1;
+  color: var(--pcc-ink, #1a211f);
+}
+.sd-header__body { margin: 0; font-size: 1rem; font-weight: 500; line-height: 1.45; color: var(--pcc-text, #3a403e); }
+.sd-header__meta { margin-top: 14px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.sd-header__meta p { margin: 0; font-size: 0.82rem; font-weight: 600; color: var(--pcc-text, #3a403e); }
+.sd-icon-btn {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px;
+  border: 0; border-radius: 999px; cursor: pointer;
+  background: rgba(199, 26, 18, 0.08); color: var(--pcc-red, #c71a12);
+}
+.sd-link-btn {
+  border: 0; border-radius: 999px; padding: 7px 14px; cursor: pointer;
+  background: rgba(31, 77, 51, 0.10); color: var(--pcc-green, #1f4d33);
+  font: inherit; font-size: 0.82rem; font-weight: 800;
+}
+.sd-section > summary {
+  list-style: none; display: flex; align-items: center; gap: 10px;
+  padding: 20px; cursor: pointer; user-select: none;
+}
+.sd-section > summary::-webkit-details-marker { display: none; }
+.sd-section > summary:focus-visible { outline: 2px solid var(--pcc-green, #1f4d33); outline-offset: -4px; border-radius: var(--pcc-radius-card, 24px); }
+.sd-section__icon { display: inline-flex; color: var(--pcc-ink, #1a211f); }
+.sd-section__title { flex: 1; font-size: 1.25rem; font-weight: 900; color: var(--pcc-ink, #1a211f); }
+.sd-badge {
+  min-width: 1.6rem; padding: 4px 8px; border-radius: 999px; text-align: center;
+  background: var(--pcc-orange, #f05c1a); color: #fff; font-size: 0.75rem; font-weight: 900;
+}
+.sd-chev { display: inline-flex; color: var(--pcc-text, #3a403e); transition: transform 0.2s ease; }
+.sd-chev svg { width: 16px; height: 16px; }
+.sd-section[open] .sd-chev { transform: rotate(180deg); }
+.sd-section__body { display: grid; gap: 12px; padding: 0 20px 20px; }
+.sd-empty { margin: 0; font-weight: 500; color: var(--pcc-text, #3a403e); }
+.sd-note { margin: 0; font-size: 0.86rem; font-weight: 600; line-height: 1.4; color: var(--pcc-text, #3a403e); }
+.sd-item {
+  display: grid; gap: 12px; padding: 14px;
+  background: rgba(250, 242, 224, 0.58);
+  border-radius: var(--pcc-radius-small, 14px);
+}
+.sd-item--row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 12px; }
+.sd-item__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.sd-item__title { margin: 0; font-size: 1.2rem; font-weight: 900; line-height: 1.25; color: var(--pcc-ink, #1a211f); }
+.sd-item__title--small { font-size: 1.05rem; }
+.sd-item__meta { margin: 4px 0 0; font-size: 0.8rem; font-weight: 700; color: var(--pcc-text, #3a403e); }
+.sd-item__date { margin: 4px 0 0; font-size: 0.78rem; font-weight: 800; color: var(--pcc-red, #c71a12); }
+.sd-item__state { flex: none; font-size: 0.75rem; font-weight: 900; color: var(--pcc-green, #1f4d33); }
+.sd-item__body { margin: 0; font-weight: 500; line-height: 1.45; color: var(--pcc-text, #3a403e); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sd-pill {
+  flex: none; padding: 6px 10px; border-radius: 999px; white-space: nowrap;
+  background: rgba(240, 92, 26, 0.10); color: var(--pcc-red, #c71a12);
+  font-size: 0.75rem; font-weight: 900;
+}
+.sd-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 14px; margin: 0; }
+.sd-details div { min-width: 0; }
+.sd-details dt { font-size: 0.72rem; font-weight: 900; letter-spacing: 0.03em; text-transform: uppercase; color: var(--pcc-text, #3a403e); }
+.sd-details dd { margin: 2px 0 0; font-size: 0.92rem; font-weight: 600; color: var(--pcc-ink, #1a211f); overflow-wrap: anywhere; }
+.sd-field { display: grid; gap: 8px; font-size: 0.75rem; font-weight: 900; color: var(--pcc-text, #3a403e); }
+.sd-field textarea {
+  min-height: 76px; padding: 13px; resize: vertical;
+  border: 0; border-radius: var(--pcc-radius-small, 14px);
+  background: rgba(250, 242, 224, 0.7); color: var(--pcc-ink, #1a211f);
+  font: inherit; font-size: 0.95rem; font-weight: 500;
+}
+.sd-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.sd .sd-btn {
+  min-height: 44px; padding: 12px 10px; border: 0; border-radius: var(--pcc-radius-small, 14px);
+  color: #fff; font: inherit; font-size: 0.82rem; font-weight: 900; cursor: pointer; opacity: 1;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+.sd .sd-btn:active { transform: scale(0.96); opacity: 0.82; }
+.sd .sd-btn--green { background: var(--pcc-green, #1f4d33); }
+.sd .sd-btn--red { background: var(--pcc-red, #c71a12); }
+.sd .sd-btn--orange { background: #b8430f; }
+.sd .sd-btn--grey { background: var(--pcc-text, #3a403e); }
+.sd .sd-btn:disabled { background: rgba(26, 33, 31, 0.28); cursor: default; transform: none; }
+.sd-footer { margin: 0; padding: 0 6px; font-size: 0.82rem; font-weight: 600; line-height: 1.4; color: var(--pcc-text, #3a403e); }
+@media (max-width: 560px) {
+  .sd-header__title { font-size: 1.75rem; }
+  .sd-header, .sd-section > summary { padding: 16px; }
+  .sd-section__body { padding: 0 16px 16px; }
+}
