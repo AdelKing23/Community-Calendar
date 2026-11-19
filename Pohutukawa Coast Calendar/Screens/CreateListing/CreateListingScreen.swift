@@ -721,11 +721,11 @@ struct ListingAccountGate: View {
             }
 
             HStack(spacing: 8) {
-                AccountModeButton(title: "Create Account", isSelected: mode == .signUp) {
+                AccountModeButton(title: "Create account", isSelected: mode == .signUp) {
                     mode = .signUp
                 }
 
-                AccountModeButton(title: "Sign In", isSelected: mode == .signIn) {
+                AccountModeButton(title: "Sign in", isSelected: mode == .signIn) {
                     mode = .signIn
                 }
             }
@@ -801,7 +801,7 @@ struct ListingAccountGate: View {
             return mode == .signUp ? "Creating Account" : "Signing In"
         }
 
-        return mode == .signUp ? "Create Account" : "Sign In"
+        return mode == .signUp ? "Create account" : "Sign in"
     }
 }
 
@@ -846,7 +846,7 @@ struct SignedInListingBanner: View {
 
             Spacer()
 
-            Button("Sign Out", action: onSignOut)
+            Button("Sign out", action: onSignOut)
                 .font(.caption.weight(.black))
                 .foregroundStyle(PCCTheme.pohutukawaRed)
         }

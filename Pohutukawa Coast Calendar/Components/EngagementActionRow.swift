@@ -330,7 +330,7 @@ struct EventPlanSheet: View {
             return "Added ✓"
         }
 
-        return calendarAccessNeedsSettings ? "Open iPhone Settings" : "Add to Calendar"
+        return calendarAccessNeedsSettings ? "Open iPhone Settings" : "Add to calendar"
     }
 
     private var calendarButtonIcon: String {

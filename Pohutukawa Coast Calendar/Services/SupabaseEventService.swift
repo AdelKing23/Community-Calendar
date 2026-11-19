@@ -2354,6 +2354,26 @@ struct SupabaseEventService: EventListingSubmitting, UserListingFetching, Busine
         try validate(response, data: data)
     }
 
+    /// t295 (audit M5, App Store 5.1.1(v)): the signed-in person deletes their OWN account straight away through the
+    /// complete-account-deletion edge function's self-service path. `.unavailable` means the server step is not there
+    /// (e.g. before the new function is deployed); callers then fall back to the Support request.
+    func deleteOwnAccount(accessToken: String) async throws -> SelfAccountDeletionResult {
+        guard let url = SupabaseConfiguration.functionsURL?.appendingPathComponent("complete-account-deletion") else {
+            throw SupabaseServiceError.notConfigured
+        }
+        let request = try rpcRequest(url: url, body: SelfAccountDeletionFunctionRequest(), accessToken: accessToken)
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let body = try? decoder.decode(SelfAccountDeletionFunctionResponse.self, from: data)
+        if (200..<300).contains(status), body?.ok == true {
+            return .deleted
+        }
+        if status == 400, let reason = body?.error, !reason.localizedCaseInsensitiveContains("request_id") {
+            return .refused(reason)
+        }
+        return .unavailable
+    }
+
     func fetchEventReportsForSupport(accessToken: String) async throws -> [EventReportRecord] {
         guard var components = eventReportsURLComponents else {
             throw SupabaseServiceError.notConfigured
@@ -4322,6 +4342,27 @@ private extension UUID {
     var redactedForLog: String {
         "\(uuidString.prefix(8))..."
     }
+}
+
+enum SelfAccountDeletionResult: Equatable {
+    case deleted
+    case unavailable
+    case refused(String)
+}
+
+struct SelfAccountDeletionFunctionRequest: Encodable {
+    let isSelf = true
+    let confirm = "DELETE"
+
+    enum CodingKeys: String, CodingKey {
+        case isSelf = "self"
+        case confirm
+    }
+}
+
+struct SelfAccountDeletionFunctionResponse: Decodable {
+    let ok: Bool?
+    let error: String?
 }
 
 struct CompleteAccountDeletionFunctionRequest: Encodable {

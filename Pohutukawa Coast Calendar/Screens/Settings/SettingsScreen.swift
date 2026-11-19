@@ -1151,8 +1151,10 @@ struct AccountDetailsScreen: View {
     @State private var accountFullName = ""
     @State private var savedMessage: String?
     @State private var showAccountDeletionRequest = false
+    @State private var accountWasDeleted = false
 
     private let supportService: SupportRequestSubmitting = SupabaseEventService()
+    private let accountDeletionService = SupabaseEventService()
 
     var body: some View {
         NavigationStack {
@@ -1253,7 +1255,7 @@ struct AccountDetailsScreen: View {
                                 .font(.headline.weight(.black))
                                 .foregroundStyle(PCCTheme.ink)
 
-                            Text("You can ask Coast Calendar to delete your account. Support completes deletion within 30 days: your login, personal details and photos are removed. If you own an organisation, it is closed and its listings are taken down; only its business name is kept for tax records. Apple subscriptions are managed by Apple, so cancel yours in your Apple ID settings to stop future charges.")
+                            Text("You can delete your account here at any time. Your login, personal details and photos are removed straight away. If you own an organisation, it is closed and its listings are taken down; only its business name is kept for tax records. Apple subscriptions are managed by Apple, so cancel yours in your Apple ID settings to stop future charges.")
                                 .font(.footnote.weight(.medium))
                                 .foregroundStyle(PCCTheme.text)
                                 .lineSpacing(2)
@@ -1261,7 +1263,7 @@ struct AccountDetailsScreen: View {
                             Button {
                                 showAccountDeletionRequest = true
                             } label: {
-                                Label("Request account deletion", systemImage: "person.crop.circle.badge.xmark")
+                                Label("Delete account", systemImage: "person.crop.circle.badge.xmark")
                                     .font(.headline.weight(.black))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 14)
@@ -1302,10 +1304,17 @@ struct AccountDetailsScreen: View {
                     profile.preferredContactEmail = userSessionStore.email ?? ""
                 }
             }
-            .sheet(isPresented: $showAccountDeletionRequest) {
+            .sheet(isPresented: $showAccountDeletionRequest, onDismiss: {
+                // t295: after a self-service deletion the login no longer exists, so sign out and close Account.
+                if accountWasDeleted {
+                    accountWasDeleted = false
+                    userSessionStore.signOut()
+                    dismiss()
+                }
+            }) {
                 AccountDeletionRequestScreen(
                     email: userSessionStore.email,
-                    submitAction: submitAccountDeletionRequest
+                    submitAction: deleteAccount
                 )
             }
         }
@@ -1344,6 +1353,25 @@ struct AccountDetailsScreen: View {
         }
     }
 
+    /// t295 (audit M5): delete the account straight away; if the server step is unavailable, send the request to
+    /// Support exactly as before so nobody is ever stuck.
+    @MainActor
+    private func deleteAccount(message: String) async throws -> AccountDeletionOutcome {
+        guard let accessToken = userSessionStore.session?.accessToken else {
+            throw SupabaseServiceError.authFailed
+        }
+        switch try await accountDeletionService.deleteOwnAccount(accessToken: accessToken) {
+        case .deleted:
+            accountWasDeleted = true
+            return .deleted
+        case .refused(let reason):
+            throw AccountDeletionRefused(reason: reason)
+        case .unavailable:
+            try await submitAccountDeletionRequest(message: message)
+            return .sentToSupport
+        }
+    }
+
     @MainActor
     private func submitAccountDeletionRequest(message: String) async throws {
         guard let accessToken = userSessionStore.session?.accessToken else {
@@ -1370,15 +1398,30 @@ struct AccountDetailsScreen: View {
     }
 }
 
+enum AccountDeletionOutcome: Equatable {
+    case deleted
+    case sentToSupport
+}
+
+struct AccountDeletionRefused: LocalizedError {
+    let reason: String
+    var errorDescription: String? { reason }
+}
+
 struct AccountDeletionRequestScreen: View {
     let email: String?
-    let submitAction: (String) async throws -> Void
+    let submitAction: (String) async throws -> AccountDeletionOutcome
 
     @Environment(\.dismiss) private var dismiss
-    @State private var note = ""
+    @State private var confirmation = ""
     @State private var isSubmitting = false
     @State private var message: String?
     @State private var didSubmit = false
+    @State private var outcome: AccountDeletionOutcome?
+
+    private var confirmationMatches: Bool {
+        confirmation.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "DELETE"
+    }
 
     var body: some View {
         NavigationStack {
@@ -1393,11 +1436,11 @@ struct AccountDeletionRequestScreen: View {
                                 .tracking(1.4)
                                 .foregroundStyle(PCCTheme.pohutukawaRed)
 
-                            Text("Request account deletion")
+                            Text("Delete your account")
                                 .font(.system(size: 34, weight: .black, design: .serif))
                                 .foregroundStyle(PCCTheme.ink)
 
-                            Text("This starts deletion of your Coast Calendar account and personal account details. Support will confirm the request and complete deletion of data we are not legally required to keep.")
+                            Text("This deletes your Coast Calendar account now. Your login, personal details, photos, saved listings and reminders are removed and can't be recovered. If you own an organisation, it is closed too; only its business name is kept for tax records.")
                                 .font(.body.weight(.medium))
                                 .foregroundStyle(PCCTheme.text)
                                 .lineSpacing(3)
@@ -1408,7 +1451,7 @@ struct AccountDeletionRequestScreen: View {
                         SettingsInfoMessage(
                             icon: "creditcard.trianglebadge.exclamationmark",
                             title: "Apple subscriptions",
-                            message: "Deleting your Coast Calendar account does not automatically cancel Apple billing. Manage subscriptions through your Apple ID before or after sending this request."
+                            message: "Deleting your Coast Calendar account does not automatically cancel Apple billing. Manage subscriptions through your Apple ID before or after deleting your account."
                         )
 
                         if let subscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions") {
@@ -1428,7 +1471,7 @@ struct AccountDeletionRequestScreen: View {
                         }
 
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Request details")
+                            Text("Confirm")
                                 .font(.headline.weight(.black))
                                 .foregroundStyle(PCCTheme.ink)
 
@@ -1437,16 +1480,17 @@ struct AccountDeletionRequestScreen: View {
                                 .foregroundStyle(PCCTheme.text)
 
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("Optional note")
+                                Text("Type DELETE to confirm")
                                     .font(.subheadline.weight(.black))
                                     .foregroundStyle(PCCTheme.ink)
 
-                                TextEditor(text: $note)
-                                    .font(.body.weight(.medium))
+                                TextField("DELETE", text: $confirmation)
+                                    .font(.body.weight(.semibold))
                                     .foregroundStyle(PCCTheme.ink)
-                                    .frame(minHeight: 120)
-                                    .padding(10)
-                                    .scrollContentBackground(.hidden)
+                                    .textInputAutocapitalization(.characters)
+                                    .autocorrectionDisabled()
+                                    .disabled(isSubmitting || didSubmit)
+                                    .padding(12)
                                     .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous)
@@ -1460,15 +1504,15 @@ struct AccountDeletionRequestScreen: View {
                         if let message {
                             SettingsInfoMessage(
                                 icon: didSubmit ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                                title: didSubmit ? "Request sent" : "Could not send request",
+                                title: didSubmit ? (outcome == .deleted ? "Account deleted" : "Request sent to Support") : "Could not delete account",
                                 message: message
                             )
                         }
 
                         Button {
-                            Task { await submit() }
+                            if didSubmit { dismiss() } else { Task { await submit() } }
                         } label: {
-                            Label(isSubmitting ? "Sending request" : "Send deletion request", systemImage: "paperplane.fill")
+                            Label(isSubmitting ? "Deleting account" : (didSubmit ? "Done" : "Delete account"), systemImage: didSubmit ? "checkmark.circle.fill" : "trash.fill")
                                 .font(.headline.weight(.black))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 15)
@@ -1476,7 +1520,8 @@ struct AccountDeletionRequestScreen: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(.white)
                         .background(didSubmit ? PCCTheme.leafGreen : PCCTheme.pohutukawaRed, in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
-                        .disabled(isSubmitting || didSubmit)
+                        .disabled(isSubmitting || (!didSubmit && !confirmationMatches))
+                        .opacity(confirmationMatches || didSubmit ? 1 : 0.55)
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
@@ -1485,7 +1530,7 @@ struct AccountDeletionRequestScreen: View {
                 .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
                 .pccScrollableKeyboardDismiss()
             }
-            .navigationTitle("Delete Account")
+            .navigationTitle("Delete account")
             .navigationBarTitleDisplayMode(.inline)
             .pccDismissesKeyboardOnTap()
             .pccKeyboardDoneToolbar {
@@ -1509,9 +1554,16 @@ struct AccountDeletionRequestScreen: View {
         defer { isSubmitting = false }
 
         do {
-            try await submitAction(note)
+            let result = try await submitAction("")
+            outcome = result
             didSubmit = true
-            message = "Support has received your account deletion request. You can sign out now; Support will confirm once the account deletion is complete."
+            switch result {
+            case .deleted:
+                message = "Your account has been deleted. Tap Done to finish; you'll be signed out."
+                PCCFeedback.success("Account deleted")
+            case .sentToSupport:
+                message = "We couldn't finish this automatically, so your deletion request has gone to Support. They will complete it within 30 days and confirm by email."
+            }
         } catch {
             message = error.pccUserFacingMessage
         }
