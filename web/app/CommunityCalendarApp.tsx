@@ -361,7 +361,7 @@ type SupportAuditEvent = {
   created_at: string;
 };
 
-type Notice = { kind: "good" | "warn"; text: string } | null;
+type Notice = { kind: "good" | "warn"; text: string; retry?: boolean } | null;
 
 type MemberDraft = {
   business_name: string;
@@ -2960,6 +2960,8 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
   const [supportAuditEvents, setSupportAuditEvents] = useState<SupportAuditEvent[]>([]);
   const [changeRequests, setChangeRequests] = useState<ChangeRequest[]>([]);
   const [notice, setNotice] = useState<Notice>(null);
+  // t295 (audit M10): false until the first public board load finishes, so we show "Loading" instead of an empty board.
+  const [publicLoaded, setPublicLoaded] = useState(false);
 
   useEffect(() => {
     if (!notice) return;
@@ -3157,7 +3159,7 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
         publicEvents = await rest<EventRecord[]>(`public_events?select=${eventSelect}&end_at=gte.${encodeURIComponent(new Date().toISOString())}&order=start_at.asc&limit=40`);
       } catch (error) {
         console.error("public_events", error);
-        setNotice({ kind: "warn", text: "Local board could not be loaded. Try refreshing shortly." });
+        setNotice({ kind: "warn", text: "Local board could not be loaded. Check your connection and try again.", retry: true });
       }
       if (publicEvents.length) {
         try {
@@ -3244,7 +3246,9 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
       setHosts(publicHosts);
     } catch (error) {
       console.error("loadPublicData", error);
-      setNotice({ kind: "warn", text: "Local board could not be loaded. Try refreshing shortly." });
+      setNotice({ kind: "warn", text: "Local board could not be loaded. Check your connection and try again.", retry: true });
+    } finally {
+      setPublicLoaded(true);
     }
   }
 
@@ -3882,7 +3886,7 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
     <PollCardContext.Provider value={{ session, ownerProfileId: memberProfile?.id ?? null, onSignIn: () => { setSelectedEvent(null); setView("account"); }, noticeTools: { busy, canPublish: canPublish(memberProfile, subscriptions, isSupportUser), onUploadImage: uploadMemberImage, onCreateNotice: submitMemberNotice } }}>
     <main>
       <WelcomeAndTour session={session} />
-      {notice ? <div className={`notice notice--${notice.kind}`}>{notice.text}</div> : null}
+      {notice ? <div className={`notice notice--${notice.kind}`}>{notice.text}{notice.retry ? <> <button type="button" className="text-link notice__retry" onClick={() => { setNotice(null); setPublicLoaded(false); void loadPublicData(); }}>Try again</button></> : null}</div> : null}
       <ToastHost />
 
         <div className="app-shell">
@@ -4088,7 +4092,7 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
             <p className="panel-note"></p>
             <div className="area-row">
               <span className="area-pill area-pill--neutral">{weeklyViews == null ? "—" : weeklyViews} views this week</span>
-              <span className="area-pill area-pill--neutral">{(homeEventIDs ?? []).length} listings</span>
+              <span className="area-pill area-pill--neutral">{homeEventIDs == null ? "—" : homeEventIDs.length} {homeEventIDs?.length === 1 ? "listing" : "listings"}</span>
             </div>
             </div>
             {homeViewMode === "calendar" ? (
@@ -4113,6 +4117,8 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
                   />
                 )}
               />
+            ) : !publicLoaded ? (
+              <LoadingState />
             ) : visibleEvents.length === 0 ? (
               <EmptyState title="It’s a quiet time right now" text="List something to be the first thing this week." />
             ) : (
@@ -4192,7 +4198,7 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
               ))}
             </div>
             </div>
-            {visibleEvents.length === 0 ? <EmptyState title={dateScope === "today" ? "Nothing scheduled here today" : dateScope === "week" ? "It’s a quiet time right now" : dateScope === "month" ? "No listings match this month" : "Nothing coming up in this area"} text={dateScope === "week" ? "List something to be the first thing this week." : `Try a wider area or another topic to discover more around ${homeAreaName}.`}>
+            {!publicLoaded ? <LoadingState /> : visibleEvents.length === 0 ? <EmptyState title={dateScope === "today" ? "Nothing scheduled here today" : dateScope === "week" ? "It’s a quiet time right now" : dateScope === "month" ? "No listings match this month" : "Nothing coming up in this area"} text={dateScope === "week" ? "List something to be the first thing this week." : `Try a wider area or another topic to discover more around ${homeAreaName}.`}>
               {ancestorScopesOf(homeScope, locationScopes, locationEdges).length ? (
                 <div className="widen-row">
                   <span className="widen-row__label">Widen to</span>
@@ -4554,7 +4560,7 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
 
       <footer className="footer">
         <strong>Coast Calendar</strong>
-        <span>iOS plus web access for Android and everyone else.</span>
+        <span>On iPhone, and on the web for everyone.</span>
         <nav className="footer__links" aria-label="Legal">
           <a href="/privacy">Privacy</a>
           <a href="/terms">Terms</a>
@@ -4650,6 +4656,17 @@ function ListingInsights({ eventID, token, advanced = false }: { eventID: string
         ))}
         {advanced ? null : <p className="panel-note">Advanced insights come with Growth Member or Community Partner plans, or a Boost + Insights listing. Plans are managed in the iOS app.</p>}
       </div>
+    </div>
+  );
+}
+
+// t295 (audit M10): shown while the public board is still loading (iOS shows its loading card the same way).
+function LoadingState() {
+  return (
+    <div className="empty-state loading-state" role="status" aria-live="polite">
+      <span className="loading-state__spinner" aria-hidden="true" />
+      <h3>Loading what’s on…</h3>
+      <p>Getting the latest listings for your area.</p>
     </div>
   );
 }
@@ -5252,8 +5269,8 @@ function AuthPanel({ busy, onAuth, verifyEmail, onClearVerify }: { busy: boolean
     }}>
       <div className="auth-intro">
         <p className="panel-note"><strong>Public browsing works without an account.</strong></p>
-        <p className="panel-note"><strong>No Sign-In Needed</strong> Anyone can browse published local events without creating a profile or joining a membership.</p>
-        <p className="panel-note"><strong>Manual Review</strong> Submitted listings are checked before they appear, so the public calendar stays useful, local and trusted.</p>
+        <p className="panel-note"><strong>No sign-in needed.</strong> Anyone can browse published local events without creating a profile or joining a membership.</p>
+        <p className="panel-note"><strong>Every listing is reviewed.</strong> Submitted listings are checked before they appear, so the public calendar stays useful, local and trusted.</p>
       </div>
       <div className="segmented">
         <button type="button" className={mode === "sign-in" ? "chip chip--active" : "chip"} onClick={() => setMode("sign-in")}>Sign in</button>
