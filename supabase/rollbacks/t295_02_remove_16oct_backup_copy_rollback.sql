@@ -1,0 +1,4 @@
+-- Rollback for t295_02: there is no in-database undo once the schema is dropped.
+-- The only way back is restoring the optional encrypted export (if one was made):
+--   openssl enc -d -aes-256-cbc -pbkdf2 -in backup_20261016.sql.gz.enc | gunzip | psql "<connection string>"
+-- Supabase daily backups (Dashboard > Database > Backups) also hold the schema for their retention window.
