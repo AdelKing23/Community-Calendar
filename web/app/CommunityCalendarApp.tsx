@@ -1890,7 +1890,7 @@ function SettingsHub({
               {memberProfile ? (
                 <p className="panel-note">You own {memberProfile.business_name}. Deleting your account also closes it: its public page, listings and notices are taken down, website billing is cancelled, and only its business name is kept for tax records. If you pay through Apple, cancel in your Apple ID subscription settings.</p>
               ) : null}
-              <button type="button" className="button button--danger" onClick={() => onRequestDelete()}>Request account deletion</button>
+              <button type="button" className="button button--danger" onClick={() => onRequestDelete()}>Delete account</button>
             </div>
           </>
         )}
@@ -3808,23 +3808,61 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
     }
   }
 
-  async function requestAccountDeletion() {
+  // t295 (audit M5, App Store 5.1.1(v)): self-service account deletion. The dialog asks the person to type DELETE,
+  // then the complete-account-deletion edge function deletes the account straight away. If that server step is not
+  // available (for example before the new function is deployed), the request goes to Support exactly as before.
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  function requestAccountDeletion() {
     if (!session) return;
-    const ok = window.confirm("Send Support a request to delete this account? This does not wipe the account immediately.");
-    if (!ok) return;
-    setBusy(true);
+    setDeleteError("");
+    setDeleteDialogOpen(true);
+  }
+
+  async function sendDeletionRequestToSupport(token: string) {
+    await rpc("submit_support_request", {
+      p_topic: "Account deletion",
+      p_message: "Account deletion requested from the website. Please delete this Coast Calendar account and its personal details.",
+      p_listing_reference: null,
+    }, token);
+  }
+
+  async function confirmAccountDeletion() {
+    if (!session) return;
+    const token = session.access_token;
+    setDeleteBusy(true);
+    setDeleteError("");
     try {
-      await rpc("submit_support_request", {
-        p_topic: "Account deletion",
-        p_message: "Account deletion requested from the website. Please delete this Coast Calendar account and its personal details.",
-        p_listing_reference: null,
-      }, session.access_token);
+      const response = await fetch(`${supabaseUrl}/functions/v1/complete-account-deletion`, {
+        method: "POST",
+        headers: { ...authHeaders(token), "Content-Type": "application/json" },
+        body: JSON.stringify({ self: true, confirm: "DELETE" }),
+      });
+      const body = await response.json().catch(() => ({})) as { ok?: boolean; error?: string };
+      if (response.ok && body.ok) {
+        setDeleteDialogOpen(false);
+        setSession(null);
+        try { localStorage.removeItem("community_calendar_web_session"); } catch { /* storage unavailable */ }
+        setView("home");
+        setNotice({ kind: "good", text: "Your account has been deleted. Thank you for being part of Coast Calendar." });
+        return;
+      }
+      if (response.status === 400 && body.error && !/request_id/i.test(body.error)) {
+        // A clear reason from the server (for example a Support account): show it, nothing was deleted.
+        setDeleteError(body.error);
+        return;
+      }
+      // Self-service not available yet: fall back to the Support request so the person is never stuck.
+      await sendDeletionRequestToSupport(token);
       await loadSignedInData();
-      setNotice({ kind: "good", text: "Deletion request sent to Support." });
+      setDeleteDialogOpen(false);
+      setNotice({ kind: "good", text: "We couldn’t finish this automatically, so your deletion request has gone to Support. They will complete it within 30 days and confirm by email." });
     } catch (error) {
-      setNotice({ kind: "warn", text: messageFromError(error) });
+      setDeleteError(messageFromError(error));
     } finally {
-      setBusy(false);
+      setDeleteBusy(false);
     }
   }
 
@@ -3886,6 +3924,15 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
     <PollCardContext.Provider value={{ session, ownerProfileId: memberProfile?.id ?? null, onSignIn: () => { setSelectedEvent(null); setView("account"); }, noticeTools: { busy, canPublish: canPublish(memberProfile, subscriptions, isSupportUser), onUploadImage: uploadMemberImage, onCreateNotice: submitMemberNotice } }}>
     <main>
       <WelcomeAndTour session={session} />
+      {deleteDialogOpen ? (
+        <DeleteAccountDialog
+          ownsOrganisation={Boolean(memberProfile)}
+          busy={deleteBusy}
+          error={deleteError}
+          onCancel={() => { if (!deleteBusy) setDeleteDialogOpen(false); }}
+          onConfirm={() => void confirmAccountDeletion()}
+        />
+      ) : null}
       {notice ? <div className={`notice notice--${notice.kind}`}>{notice.text}{notice.retry ? <> <button type="button" className="text-link notice__retry" onClick={() => { setNotice(null); setPublicLoaded(false); void loadPublicData(); }}>Try again</button></> : null}</div> : null}
       <ToastHost />
 
@@ -4655,6 +4702,37 @@ function ListingInsights({ eventID, token, advanced = false }: { eventID: string
           </div>
         ))}
         {advanced ? null : <p className="panel-note">Advanced insights come with Growth Member or Community Partner plans, or a Boost + Insights listing. Plans are managed in the iOS app.</p>}
+      </div>
+    </div>
+  );
+}
+
+// t295 (audit M5): in-page confirmation for self-service account deletion (mirrors the iOS Delete Account screen).
+function DeleteAccountDialog({ ownsOrganisation, busy, error, onCancel, onConfirm }: {
+  ownsOrganisation: boolean;
+  busy: boolean;
+  error: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const ready = typed.trim().toUpperCase() === "DELETE" && !busy;
+  return (
+    <div className="tour-overlay" role="dialog" aria-modal="true" aria-labelledby="delete-account-title" onClick={onCancel}>
+      <div className="tour-card delete-account-card" onClick={(event) => event.stopPropagation()}>
+        <h3 id="delete-account-title">Delete your account?</h3>
+        <p>This deletes your account now. Your login, personal details, photos, saved listings and reminders are removed and can’t be recovered.</p>
+        {ownsOrganisation ? <p>You own an organisation. It is closed too: its public page, listings and notices are taken down, website billing is cancelled, and only its business name is kept for tax records.</p> : null}
+        <p>If you pay through Apple, also cancel in your Apple ID subscription settings to stop future charges.</p>
+        <label className="delete-account-card__label">
+          Type DELETE to confirm
+          <input value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={busy} />
+        </label>
+        {error ? <p className="panel-note" role="alert">{error}</p> : null}
+        <div className="action-row">
+          <button type="button" className="button button--secondary" onClick={onCancel} disabled={busy}>Keep my account</button>
+          <button type="button" className="button button--danger" onClick={onConfirm} disabled={!ready} aria-busy={busy}>{busy ? "Deleting…" : "Delete account"}</button>
+        </div>
       </div>
     </div>
   );
@@ -5684,7 +5762,7 @@ function AccountHub({
         <div className="account-summary__actions">
           {onEditOrgCard ? <button type="button" className="button button--primary" onClick={onEditOrgCard}>Manage my organisation</button> : null}
           <button type="button" className="button button--secondary" onClick={onLogout}>Sign out</button>
-          {onRequestDelete ? <button type="button" className="text-link" onClick={onRequestDelete}>Request account deletion</button> : null}
+          {onRequestDelete ? <button type="button" className="text-link" onClick={onRequestDelete}>Delete account</button> : null}
         </div>
       </div>
 

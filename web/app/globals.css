@@ -2537,3 +2537,8 @@ section.account-panel.settings-ios { padding: 16px; }
 .notice__retry { margin-left: 6px; font-weight: 800; text-decoration: underline; }
 /* t295 (audit L9): the phone menu button only shows a focus ring for keyboard users */
 .mobile-bar__menu:focus:not(:focus-visible) { outline: none; box-shadow: none; }
+/* t295 (audit M5): delete-account confirmation */
+.delete-account-card { max-width: 440px; }
+.delete-account-card__label { display: grid; gap: 6px; font-weight: 700; margin-top: 4px; }
+.delete-account-card__label input { min-height: 44px; border-radius: 12px; border: 1px solid rgba(26,33,31,.25); padding: 0 12px; font-size: 1rem; letter-spacing: .08em; }
+.delete-account-card .action-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 6px; }
