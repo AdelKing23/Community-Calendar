@@ -424,7 +424,8 @@ struct PCCBottomTabBar: View {
             }
         }
         .padding(7)
-        .background(.white.opacity(0.96), in: RoundedRectangle(cornerRadius: PCCTheme.cardRadius, style: .continuous))
+        // t316 (audit N16): fully opaque so list text never shows through the bar while scrolling.
+        .background(.white, in: RoundedRectangle(cornerRadius: PCCTheme.cardRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: PCCTheme.cardRadius, style: .continuous)
                 .stroke(.white.opacity(0.95), lineWidth: 1)
