@@ -4123,7 +4123,7 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
               {/* Dashboard = Support work only. Account settings live in Settings; Sign out lives in the nav. */}
             </section>
           ) : (<>
-          <section className={view === "home" && !selectedEvent ? "hero" : "hero hero--page"}>
+          <section className={view === "home" && !selectedEvent ? "hero" : view === "legal" ? "hero hero--page hero--legal" : "hero hero--page"}>
             <div className="hero__shade" />
             <div className="hero__content">
               {selectedEvent ? (

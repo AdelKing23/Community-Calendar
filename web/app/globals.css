@@ -1353,6 +1353,20 @@ aside.app-nav,
   background-color: transparent !important;
   min-height: 220px;
 }
+
+/* t302: legal page title stays visible while the document body scrolls beneath it. */
+.hero.hero--legal {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  min-height: 0;
+  /* solid enough that body text scrolling underneath never shows through the title */
+  background-color: rgba(18, 28, 25, 0.86) !important;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.hero.hero--legal h1 { overflow-wrap: anywhere; }
+
 .hero--page .hero__content h1,
 .hero--page .hero__content p,
 .hero--page .hero__content .eyebrow {
