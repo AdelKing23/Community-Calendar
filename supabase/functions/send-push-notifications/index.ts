@@ -28,14 +28,21 @@ Deno.serve(async (request) => {
 
   try {
     const config = readConfig();
-    const providedSecret = request.headers.get("x-push-dispatch-secret");
-    if (!config.dispatchSecret || providedSecret !== config.dispatchSecret) {
-      return jsonResponse({ error: "Forbidden" }, 403);
-    }
-
+    const providedSecret = request.headers.get("x-push-dispatch-secret") ?? "";
     const supabase = createClient(config.supabaseURL, config.serviceRoleKey, {
       auth: { persistSession: false },
     });
+
+    // t302: the dispatch secret lives in Supabase Vault ("push_dispatch_secret"); the database compares it, so the
+    // secret itself is never read into this function. A PUSH_DISPATCH_SECRET env value, if set, is also accepted.
+    let authorised = config.dispatchSecret !== "" && providedSecret === config.dispatchSecret;
+    if (!authorised && providedSecret !== "") {
+      const { data: matches } = await supabase.rpc("push_dispatch_secret_matches", { p_secret: providedSecret });
+      authorised = matches === true;
+    }
+    if (!authorised) {
+      return jsonResponse({ error: "Forbidden" }, 403);
+    }
 
     const { data: notifications, error } = await supabase
       .from("user_notifications")
@@ -53,7 +60,13 @@ Deno.serve(async (request) => {
       results.push(await sendNotification(supabase, config, notification));
     }
 
-    return jsonResponse({ status: "ok", processed: results.length, results });
+    return jsonResponse({
+      status: "ok",
+      processed: results.length,
+      results,
+      apns_configured: config.missingAPNs.length === 0,
+      apns_missing: config.missingAPNs,
+    });
   } catch (error) {
     return jsonResponse({
       status: "failed",
@@ -110,6 +123,12 @@ async function sendNotification(
     .eq("user_id", notification.user_id)
     .is("read_at", null);
   const badge = Math.max(1, unreadCount ?? 1);
+
+  if (config.missingAPNs.length > 0) {
+    const reason = `APNs not configured (missing: ${config.missingAPNs.join(", ")})`;
+    await markNotification(supabase, notification.id, "failed", reason);
+    return { id: notification.id, status: "failed", error: reason };
+  }
 
   const jwt = await createAPNsJWT(config);
   const outcomes = [];
@@ -212,12 +231,14 @@ async function markNotification(
 function readConfig() {
   const supabaseURL = Deno.env.get("SUPABASE_URL") ?? projectSupabaseURL;
   const serviceRoleKey = requiredSupabaseKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS");
-  const dispatchSecret = requiredEnv("PUSH_DISPATCH_SECRET");
-  const teamID = requiredEnv("APNS_TEAM_ID");
-  const keyID = requiredEnv("APNS_KEY_ID");
-  const privateKey = requiredEnv("APNS_PRIVATE_KEY");
-  const bundleID = requiredEnv("APNS_BUNDLE_ID");
-  return { supabaseURL, serviceRoleKey, dispatchSecret, teamID, keyID, privateKey, bundleID };
+  const dispatchSecret = Deno.env.get("PUSH_DISPATCH_SECRET") ?? "";
+  const apnsNames = ["APNS_TEAM_ID", "APNS_KEY_ID", "APNS_PRIVATE_KEY", "APNS_BUNDLE_ID"];
+  const missingAPNs = apnsNames.filter((name) => !Deno.env.get(name));
+  const teamID = Deno.env.get("APNS_TEAM_ID") ?? "";
+  const keyID = Deno.env.get("APNS_KEY_ID") ?? "";
+  const privateKey = Deno.env.get("APNS_PRIVATE_KEY") ?? "";
+  const bundleID = Deno.env.get("APNS_BUNDLE_ID") ?? "";
+  return { supabaseURL, serviceRoleKey, dispatchSecret, teamID, keyID, privateKey, bundleID, missingAPNs };
 }
 
 async function createAPNsJWT(config: ReturnType<typeof readConfig>): Promise<string> {
