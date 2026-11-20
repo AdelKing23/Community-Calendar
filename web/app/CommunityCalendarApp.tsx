@@ -6711,6 +6711,7 @@ function CardReport({ eventId }: { eventId: string }) {
         type="button"
         className="card-report__flag"
         aria-label="Report this listing"
+        title="Report this listing"
         aria-expanded={open}
         onClick={(e) => { e.stopPropagation(); if (!ctx?.session) { ctx?.onSignIn(); return; } setOpen(!open); }}
       >⚑</button>
