@@ -17,3 +17,28 @@ Rollback (in order):
 1. `select cron.unschedule('send-push-notifications');`
 2. Redeploy v11 source (git: this file's parent commit of supabase/functions/send-push-notifications/index.ts).
 3. `supabase/rollbacks/t302_01_push_dispatch_vault_secret_rollback.sql`
+
+# t302 – edits to live content and org public details wait for Support (20 Nov 2026)
+
+Snapshot taken first: `~/Projects/CoastCalendar-backups/t302/t302_before_snapshot.json`
+(functions, triggers, policies, row counts; md5 86a05049af02e91740ba1e231d189d90).
+
+Applied live, in this order:
+4. `t302_02_listing_edit_review_photo_notify.sql`
+   - storage policy: owner can upload to `listing-images/<uid>/<event_id>/pending-edits/…` (private, unreferenced).
+   - `ab_validate_event_change_request` trigger: checks `new_image.storage_path` (own pending-edits path, object exists), strips unknown keys.
+   - `support_apply_event_change_request` now also swaps in the new cover photo; phone only changes if sent.
+   - `zz_notify_owner_on_change_request_decision`: owner notified on approve / reject (with Support note).
+   - `ac_guard_published_notice_content`: owners can't silently change a published notice's content.
+5. `t302_03_org_public_details_review.sql`
+   - table `org_profile_revisions` (RLS: owner + Support read, no direct writes; one pending per org).
+   - `zy_hold_org_public_changes` on `business_profiles` + `public_member_profiles`: owner edits to public
+     fields of a live org are held (old values stay live) and saved as a pending revision; Support alerted.
+   - replaces t295_04 "goes live and alerts Support" triggers (function kept).
+   - RPCs `support_review_org_profile_revision(id, approve, note)` and `owner_withdraw_org_profile_revision(id)`.
+
+Verified with `t302_verify_02_03_live_always_rolls_back.sql` (always ends in an exception, nothing kept).
+
+Rollback (reverse order):
+1. `supabase/rollbacks/t302_03_org_public_details_review_rollback.sql` (pending org revisions are lost)
+2. `supabase/rollbacks/t302_02_listing_edit_review_photo_notify_rollback.sql`
