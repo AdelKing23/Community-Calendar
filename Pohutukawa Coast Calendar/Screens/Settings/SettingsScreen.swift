@@ -2087,12 +2087,23 @@ struct SettingsDocumentScreen: View {
             ZStack {
                 PCCScreenBackground()
 
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 16) {
+                VStack(spacing: 0) {
+                    // t302: keep the document title visible in a fixed header; only the body scrolls.
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(document.title)
-                            .font(.system(size: 34, weight: .black, design: .serif))
+                            .font(.system(size: 32, weight: .black, design: .serif))
                             .foregroundStyle(PCCTheme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+                    .pccCardStyle()
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 12)
 
+                    ScrollView(showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 14) {
                             ForEach(Array(document.paragraphs.enumerated()), id: \.offset) { _, paragraph in
                                 Text(paragraph)
@@ -2103,13 +2114,12 @@ struct SettingsDocumentScreen: View {
                         }
                         .padding(18)
                         .pccCardStyle()
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 26)
-                    .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
             }
-            .navigationTitle("Document")
+            // Title lives in the fixed header so long names are not truncated or clipped by the bar.
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .pccTopBarTrailing) {
@@ -2118,9 +2128,12 @@ struct SettingsDocumentScreen: View {
                     }
                     .font(.headline.weight(.bold))
                     .foregroundStyle(PCCTheme.leafGreen)
+                    .accessibilityLabel("Done")
                 }
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(document.title)
     }
 
     private static func isSectionHeading(_ paragraph: String) -> Bool {
