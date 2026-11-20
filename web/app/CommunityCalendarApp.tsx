@@ -307,6 +307,53 @@ type ChangeRequest = {
   proposed_changes?: Record<string, unknown> | null;
 };
 
+type OrgRevisionPart = Record<string, unknown>;
+type OrgRevision = {
+  id: string;
+  business_profile_id: string;
+  requested_by: string;
+  status: "pending" | "approved" | "rejected" | "withdrawn" | string;
+  proposed: { business?: OrgRevisionPart; public?: OrgRevisionPart } | null;
+  before_values: { business?: OrgRevisionPart; public?: OrgRevisionPart } | null;
+  support_note: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  business_profiles?: { business_name: string | null } | null;
+};
+
+// t302: labels for org details that wait for Support review (same list as org_review_held_columns()).
+const ORG_REVISION_LABELS: Record<string, string> = {
+  business_name: "Organisation name", organisation_type: "Organisation type", about: "About", website: "Website",
+  hero_image_url: "Cover photo", avatar_image_url: "Logo", display_name: "Public name", area_scope_id: "Area",
+  bio: "Public description", public_contact_name: "Public contact name", public_contact_email: "Public contact email",
+  public_phone: "Public phone", public_location_text: "Public location", public_address: "Public address",
+  public_website: "Public website", avatar_image_path: "Logo", hero_image_path: "Cover photo",
+};
+const ORG_REVISION_IMAGE_KEYS = new Set(["hero_image_url", "avatar_image_url", "avatar_image_path", "hero_image_path"]);
+
+type OrgRevisionRow = { key: string; part: "business" | "public"; label: string; before: string; after: string; image: boolean };
+function orgRevisionRows(revision: OrgRevision): OrgRevisionRow[] {
+  const rows: OrgRevisionRow[] = [];
+  for (const part of ["public", "business"] as const) {
+    const proposed = revision.proposed?.[part] ?? {};
+    const before = revision.before_values?.[part] ?? {};
+    for (const key of Object.keys(proposed)) {
+      if (key.endsWith("_position_x") || key.endsWith("_position_y")) continue;
+      const after = proposed[key] == null ? "" : String(proposed[key]);
+      const old = before[key] == null ? "" : String(before[key]);
+      if (after === old) continue;
+      const label = ORG_REVISION_LABELS[key] ?? key.replaceAll("_", " ");
+      // The public card and the private record often carry the same change; show it once.
+      if (rows.some((row) => row.label === label && row.after === after)) continue;
+      rows.push({ key, part, label, before: old, after, image: ORG_REVISION_IMAGE_KEYS.has(key) });
+    }
+  }
+  return rows;
+}
+
+const ORG_REVIEW_SAVED_COPY = "Saved and sent to Support for review. Your public page keeps showing the current details until Support approves the change.";
+
 type UserNotification = {
   id: string;
   user_id: string;
@@ -1440,11 +1487,28 @@ function OrgCardPane({ profile, busy, onBack, onUpload, accessToken, subscriptio
     hero_image_position_x: num(pub?.hero_image_position_x, profile.hero_image_position_x),
     hero_image_position_y: num(pub?.hero_image_position_y, profile.hero_image_position_y),
   };
+  // t302: changes to a live organisation wait for Support. Show the pending values to the owner.
+  const [orgRevision, setOrgRevision] = useState<OrgRevision | null>(null);
   const loadPub = useCallback(async () => {
     if (!accessToken) return null;
     try {
-      const rows = await rest<PublicProfileDraft[]>(`public_member_profiles?select=${PUBLIC_PROFILE_SELECT}&id=eq.${profile.id}&limit=1`, {}, accessToken);
-      const row = rows?.[0] ?? null;
+      const [rows, revisions] = await Promise.all([
+        rest<PublicProfileDraft[]>(`public_member_profiles?select=${PUBLIC_PROFILE_SELECT}&id=eq.${profile.id}&limit=1`, {}, accessToken),
+        rest<OrgRevision[]>(`org_profile_revisions?select=*&business_profile_id=eq.${profile.id}&order=updated_at.desc&limit=1`, {}, accessToken).catch(() => [] as OrgRevision[]),
+      ]);
+      const latest = revisions?.[0] ?? null;
+      setOrgRevision(latest);
+      const pendingPublic = latest?.status === "pending" ? (latest.proposed?.public ?? {}) : {};
+      const pendingBusiness = latest?.status === "pending" ? (latest.proposed?.business ?? {}) : {};
+      const base = rows?.[0] ?? null;
+      const row = base || Object.keys(pendingPublic).length ? { ...(base ?? {}), ...(pendingPublic as PublicProfileDraft) } : null;
+      // With no public page yet, pending private details still show as the owner's draft.
+      if (!base && !Object.keys(pendingPublic).length && Object.keys(pendingBusiness).length) {
+        const b = pendingBusiness as Record<string, string | number | null>;
+        const fallback: PublicProfileDraft = { display_name: b.business_name, bio: b.about, public_website: b.website, avatar_image_path: b.avatar_image_url, hero_image_path: b.hero_image_url };
+        setPub(fallback);
+        return fallback;
+      }
       setPub(row);
       return row;
     } catch { return null; }
@@ -1563,8 +1627,8 @@ function OrgCardPane({ profile, busy, onBack, onUpload, accessToken, subscriptio
         setSaved("Not saved: the server returned no row (check RLS / function grants for save_member_public_profile_with_images).");
         return;
       }
-      if (row && typeof row === "object") setPub(row as PublicProfileDraft); else await loadPub();
-      setSaved("Saved ✓");
+      await loadPub();
+      setSaved(profile.status === "approved" ? ORG_REVIEW_SAVED_COPY : "Saved ✓");
       void onReload?.();
     }).catch((error: unknown) => {
       const msg = messageFromError(error);
@@ -1580,6 +1644,20 @@ function OrgCardPane({ profile, busy, onBack, onUpload, accessToken, subscriptio
       <button type="button" className="text-link" onClick={onBack}>← Back to Settings</button>
       <p className="eyebrow">Manage my organisation</p>
       <p className="panel-note">This is your public card. Tap the cover, the circle or any text to change it.</p>
+      {orgRevision?.status === "pending" ? (
+        <div className="pending-review-banner" data-testid="org-review-status">
+          <strong>Waiting for Support review</strong>
+          <p>You&apos;re seeing your saved changes. Your public page still shows the current details until Support approves them.</p>
+          <button type="button" className="text-link" disabled={busy} onClick={() => {
+            if (!accessToken || !window.confirm("Withdraw these changes? Your public page keeps its current details.")) return;
+            void rpc("owner_withdraw_org_profile_revision", { p_revision_id: orgRevision.id }, accessToken)
+              .then(async () => { touchedRef.current = false; const row = await loadPub(); if (!row) setPub(null); setSaved("Changes withdrawn."); })
+              .catch((error: unknown) => setSaved(`Not saved: ${messageFromError(error)}`));
+          }}>Withdraw changes</button>
+        </div>
+      ) : orgRevision?.status === "rejected" && orgRevision.reviewed_at && Date.now() - new Date(orgRevision.reviewed_at).getTime() < 14 * 86400000 ? (
+        <div className="pending-review-banner pending-review-banner--rejected"><strong>Last changes not approved</strong><p>{orgRevision.support_note ?? "Support did not approve your last changes."} Your public page kept its current details.</p></div>
+      ) : null}
 
       <article className="host-card org-manage__card">
         <div
@@ -2375,10 +2453,19 @@ function ListingEditForm({ listing, busy, onCancel, onSubmit }: {
   listing: OwnListing;
   busy: boolean;
   onCancel: () => void;
-  onSubmit: (draft: ListingEditDraft, note: string) => void;
+  onSubmit: (draft: ListingEditDraft, note: string, photo: File | null) => void;
 }) {
   const [draft, setDraft] = useState<ListingEditDraft>(() => draftFromListing(listing));
   const [note, setNote] = useState("");
+  // t302: a replacement photo is part of the pending edit; the live photo stays until Support approves.
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  useEffect(() => {
+    if (!photo) { setPhotoPreview(null); return; }
+    const url = URL.createObjectURL(photo);
+    setPhotoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
   const set = (key: keyof ListingEditDraft) => (event: { target: { value: string } }) => setDraft((current) => ({ ...current, [key]: event.target.value }));
   const isPoll = draft.listingKind === "poll";
   const closeBounds = pollCloseEditBounds(draft);
@@ -2388,8 +2475,8 @@ function ListingEditForm({ listing, busy, onCancel, onSubmit }: {
       <button type="button" className="text-link" onClick={onCancel}>Back</button>
       <p className="eyebrow">Org&apos;s Listings</p>
       <h2>Request an edit</h2>
-      <p className="panel-note">Your public listing will not change until Support reviews this request.</p>
-      <form className="form-grid" onSubmit={(event) => { event.preventDefault(); if (canSend) onSubmit(draft, note); }}>
+      <p className="panel-note">Your public listing stays exactly as it is while this edit is waiting for Support review. It only changes if Support approves.</p>
+      <form className="form-grid" onSubmit={(event) => { event.preventDefault(); if (canSend) onSubmit(draft, note, photo); }}>
         <label>Title<input value={draft.title} onChange={set("title")} required /></label>
         <label>Category<select value={draft.category} onChange={set("category")}>{(categories.includes(draft.category) ? categories : [draft.category, ...categories]).map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
         <label>Town<select value={draft.town} onChange={set("town")}>{(editTowns.includes(draft.town) ? editTowns : [draft.town, ...editTowns]).map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
@@ -2416,9 +2503,17 @@ function ListingEditForm({ listing, busy, onCancel, onSubmit }: {
         <label>Contact name<input value={draft.contactName} onChange={set("contactName")} /></label>
         <label>Contact email<input type="email" value={draft.contactEmail} onChange={set("contactEmail")} /></label>
         <label>Contact phone<input value={draft.contactPhone} onChange={set("contactPhone")} /></label>
+        <div className="pending-photo-field">
+          <label>Replace photo (optional)<input type="file" accept="image/*" onChange={(event) => setPhoto(event.target.files?.[0] ?? null)} /></label>
+          <div className="pending-photo-compare">
+            {listing.image_url ? <figure><img src={listing.image_url} alt="Current listing photo" /><figcaption>Current photo</figcaption></figure> : null}
+            {photoPreview ? <figure><img src={photoPreview} alt="New photo" /><figcaption>New photo (waits for Support)</figcaption></figure> : null}
+          </div>
+          {photo ? <button type="button" className="text-link" onClick={() => setPhoto(null)}>Keep the current photo</button> : null}
+        </div>
         <label>Note to Support (optional)<textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} /></label>
         <div className="action-row">
-          <button type="submit" className="button button--primary" disabled={!canSend}>{busy ? "Sending…" : "Send request"}</button>
+          <button type="submit" className="button button--primary" disabled={!canSend}>{busy ? "Sending…" : "Send for Support review"}</button>
           <button type="button" className="button button--secondary" onClick={onCancel} disabled={busy}>Cancel</button>
         </div>
       </form>
@@ -2752,10 +2847,23 @@ function MyListingsPane({ session, onBack, onSignIn, onOpen }: { session: { acce
       setBusy(false);
     }
   }
-  async function submitEditRequest(listing: OwnListing, draft: ListingEditDraft, requesterNote: string) {
+  async function submitEditRequest(listing: OwnListing, draft: ListingEditDraft, requesterNote: string, photo: File | null) {
     if (!session) return;
     setBusy(true);
     try {
+      const proposed: Record<string, unknown> = proposedChangesFromDraft(draft);
+      if (photo) {
+        // t302: private pending-edits path; the server checks the path and only swaps it in on approval.
+        const path = `${session.user.id.toLowerCase()}/${listing.id.toLowerCase()}/pending-edits/${crypto.randomUUID().toLowerCase()}.jpg`;
+        const cleaned = await sanitizeImage(photo);
+        const upload = await fetch(`${supabaseUrl}/storage/v1/object/listing-images/${path}`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${session.access_token}`, apikey: supabaseKey, "Content-Type": "image/jpeg", "x-upsert": "false" },
+          body: cleaned,
+        });
+        if (!upload.ok) throw new Error(`Photo upload failed: ${userFacingServiceMessage(await upload.text(), upload.status)}`);
+        proposed.new_image = { storage_path: path };
+      }
       await rest<void>("event_change_requests", {
         method: "POST",
         headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
@@ -2764,13 +2872,13 @@ function MyListingsPane({ session, onBack, onSignIn, onOpen }: { session: { acce
           requested_by: session.user.id,
           change_type: "edit_request",
           status: "pending",
-          proposed_changes: proposedChangesFromDraft(draft),
+          proposed_changes: proposed,
           requester_note: requesterNote.trim() === "" ? null : requesterNote.trim(),
         }),
       }, session.access_token);
       setEditing(null);
       await load();
-      setNote("Edit request sent to Support.");
+      setNote("Your edit is waiting for Support review. The public listing stays as it is until Support approves.");
     } catch (error) {
       setNote(error instanceof Error ? error.message : "Could not send that edit request.");
     } finally {
@@ -2781,7 +2889,7 @@ function MyListingsPane({ session, onBack, onSignIn, onOpen }: { session: { acce
     return (
       <>
         {note ? <p className="panel-note">{note}</p> : null}
-        <ListingEditForm listing={editing} busy={busy} onCancel={() => setEditing(null)} onSubmit={(draft, requesterNote) => void submitEditRequest(editing, draft, requesterNote)} />
+        <ListingEditForm listing={editing} busy={busy} onCancel={() => setEditing(null)} onSubmit={(draft, requesterNote, photo) => void submitEditRequest(editing, draft, requesterNote, photo)} />
       </>
     );
   }
@@ -3589,7 +3697,7 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
         body: JSON.stringify(payload),
       }, session.access_token);
       await loadSignedInData();
-      setNotice({ kind: "good", text: "Membership submitted. You will get a notification when a decision is made." });
+      setNotice({ kind: "good", text: memberProfile?.status === "approved" ? ORG_REVIEW_SAVED_COPY : "Membership submitted. You will get a notification when a decision is made." });
       return true;
     } catch (error) {
       setNotice({ kind: "warn", text: messageFromError(error) });
@@ -4010,6 +4118,7 @@ export default function CommunityCalendarApp({ legalPage, children }: { legalPag
                 busy={busy}
                 onUpdate={supportUpdate}
                 onOpenListing={(listing) => { setSupportView("public"); setSelectedEvent(listing); setView("home"); }}
+                accessToken={session?.access_token}
               />
               {/* Dashboard = Support work only. Account settings live in Settings; Sign out lives in the nav. */}
             </section>
@@ -4808,7 +4917,11 @@ function EventCard({ event, host, active, busy, onToggle, onOpen, ownerStatus, o
               </>
             )}
             {ownerRequest ? (
-              <p className="panel-note">Edit request: {ownerRequest.status.replaceAll("_", " ")}{ownerRequest.support_note ? ` · Support: ${ownerRequest.support_note}` : ""}</p>
+              ownerRequest.status === "pending" ? (
+                <p className="pending-review-banner" data-testid="pending-edit-owner">Edit waiting for Support review. Your public listing hasn&apos;t changed and will only update if Support approves.{ownerRequest.proposed_changes && "new_image" in ownerRequest.proposed_changes ? " Includes a new photo." : ""}</p>
+              ) : (
+                <p className="panel-note">{ownerRequest.status === "applied" ? "Last edit approved by Support." : ownerRequest.status === "rejected" ? "Last edit not approved — your listing stayed as it was." : `Edit request: ${ownerRequest.status.replaceAll("_", " ")}`}{ownerRequest.support_note ? ` Support: ${ownerRequest.support_note}` : ""}</p>
+              )
             ) : null}
           </>
         ) : (
@@ -6786,7 +6899,8 @@ function SupportRequestPanel({ requests, busy, onSubmit }: {
   );
 }
 
-function SupportAdminPanel({ profiles, subscriptions, listings, memberNotices, requests, changeRequests, notifications, auditEvents, busy, onUpdate, onOpenListing }: {
+function SupportAdminPanel({ profiles, subscriptions, listings, memberNotices, requests, changeRequests, notifications, auditEvents, busy, onUpdate, onOpenListing, accessToken }: {
+  accessToken?: string;
   profiles: HostRecord[];
   subscriptions: SubscriptionRecord[];
   listings: EventRecord[];
@@ -6956,6 +7070,7 @@ function SupportAdminPanel({ profiles, subscriptions, listings, memberNotices, r
         <div className="dash-item__head"><strong>{request.events?.title ?? request.change_type}</strong><span className={`dash-status${pending ? " dash-status--open" : ""}`}>{request.status.replaceAll("_", " ")}</span></div>
         <small className="support-inbox__author">{request.change_type.replaceAll("_", " ")}</small>
         <p><strong>Requester Note</strong> {request.requester_note ?? "No requester note supplied."}</p>
+        {request.change_type === "edit_request" ? <ChangeRequestDiff request={request} accessToken={accessToken} /> : null}
         {request.support_note ? <p className="dash-reply"><strong>Support note</strong>{request.support_note}</p> : null}
         {pending ? (
           <div className="action-row">
@@ -6964,14 +7079,18 @@ function SupportAdminPanel({ profiles, subscriptions, listings, memberNotices, r
               review_reason: "approved_applied",
               reviewed_at: new Date().toISOString(),
               applied_at: new Date().toISOString(),
-              support_note: "Applied by Support.",
-            })}>{request.change_type === "removal_request" ? "Archive" : "Apply"}</button>
-            <button type="button" className="dash-btn dash-btn--stop" disabled={busy} onClick={() => onUpdate("event_change_requests", request.id, {
-              status: "rejected",
-              review_reason: "other",
-              reviewed_at: new Date().toISOString(),
-              support_note: "Not approved by Support.",
-            })}>Reject</button>
+            })}>{request.change_type === "removal_request" ? "Archive" : "Approve & apply"}</button>
+            <button type="button" className="dash-btn dash-btn--stop" disabled={busy} onClick={() => {
+              // t302: the owner is told the reason; the live listing stays as it was.
+              const reason = window.prompt("Reason for not approving (the owner will see this):", "");
+              if (reason === null) return;
+              onUpdate("event_change_requests", request.id, {
+                status: "rejected",
+                review_reason: "other",
+                reviewed_at: new Date().toISOString(),
+                support_note: reason.trim() || "Not approved by Support.",
+              });
+            }}>Reject</button>
           </div>
         ) : null}
       </div>
@@ -7059,6 +7178,7 @@ function SupportAdminPanel({ profiles, subscriptions, listings, memberNotices, r
             );
           })}
         </DashSection>
+        <OrgChangesSection accessToken={accessToken} />
         <DashSection icon="edit" title="Change Requests" count={pendingChangeRequests.length} itemIDs={pendingChangeRequests.map((r) => String(r.id))} seenKey="change-requests">
           {pendingChangeRequests.length === 0 ? <p className="panel-note">No edit or removal requests are waiting for review.</p> : pendingChangeRequests.map(changeCard)}
           {reviewedChangeRequests.length ? (
@@ -7173,6 +7293,145 @@ function readSupportSeen(section: string): string[] {
 }
 function writeSupportSeen(section: string, list: string[]) {
   try { window.localStorage.setItem(SUPPORT_SEEN_PREFIX + section, JSON.stringify(list)); } catch { /* storage unavailable */ }
+}
+
+const CHANGE_FIELD_LABELS: Record<string, string> = {
+  title: "Title", category: "Category", town: "Town", venue: "Venue", start_at: "Starts", end_at: "Ends", is_all_day: "All day",
+  price_label: "Price", audience: "Audience", short_description: "Short description", long_description: "Long description",
+  contact_name: "Contact name", contact_email: "Contact email", contact_phone: "Contact phone", poll_closes_at: "Poll closes",
+};
+
+function changeValueText(key: string, value: unknown): string {
+  if (value == null || value === "") return "—";
+  if ((key === "start_at" || key === "end_at" || key === "poll_closes_at") && typeof value === "string") return formatDate(value);
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return String(value);
+}
+
+// t302: Support sees the live listing next to the pending edit, including a replacement photo.
+function ChangeRequestDiff({ request, accessToken }: { request: ChangeRequest; accessToken?: string }) {
+  const proposed = request.proposed_changes ?? {};
+  const live = (request.events ?? {}) as unknown as Record<string, unknown>;
+  const newImage = proposed.new_image as { storage_path?: string } | undefined;
+  const [photos, setPhotos] = useState<{ current: string | null; next: string | null }>({ current: null, next: null });
+  useEffect(() => {
+    let cancelled = false;
+    if (!newImage?.storage_path || !accessToken) return;
+    void (async () => {
+      const eventId = request.event_id ?? (live.id as string | undefined);
+      let current: string | null = null;
+      try {
+        const rows = await rest<{ storage_path: string }[]>(`event_images?select=storage_path&event_id=eq.${eventId}&order=position.asc&limit=1`, {}, accessToken);
+        if (rows?.[0]) current = await signedListingImageUrl(rows[0].storage_path, accessToken);
+      } catch { current = null; }
+      let next: string | null = null;
+      try { next = await signedListingImageUrl(newImage.storage_path as string, accessToken); } catch { next = null; }
+      if (!cancelled) setPhotos({ current, next });
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request.id, accessToken]);
+  const rows = Object.keys(CHANGE_FIELD_LABELS)
+    .filter((key) => key in proposed && changeValueText(key, proposed[key]) !== changeValueText(key, live[key]))
+    .map((key) => ({ key, label: CHANGE_FIELD_LABELS[key], before: changeValueText(key, live[key]), after: changeValueText(key, proposed[key]) }));
+  return (
+    <div className="change-diff" data-testid="change-request-diff">
+      {rows.length === 0 && !newImage ? <p className="panel-note">No field changes compared with the live listing.</p> : null}
+      {rows.length ? (
+        <table className="change-diff__table">
+          <thead><tr><th>Field</th><th>Live now</th><th>Proposed</th></tr></thead>
+          <tbody>{rows.map((row) => <tr key={row.key}><th>{row.label}</th><td>{row.before}</td><td>{row.after}</td></tr>)}</tbody>
+        </table>
+      ) : null}
+      {newImage ? (
+        <div className="pending-photo-compare" data-testid="pending-photo-comparison">
+          <figure>{photos.current ? <img src={photos.current} alt="Current listing photo" /> : <div className="pending-photo-compare__empty">No photo</div>}<figcaption>Live photo</figcaption></figure>
+          <figure>{photos.next ? <img src={photos.next} alt="Proposed new photo" /> : <div className="pending-photo-compare__empty">Loading…</div>}<figcaption>New photo</figcaption></figure>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function OrgRevisionImage({ value, accessToken }: { value: string; accessToken?: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!value) { setSrc(null); return; }
+    void resolveMemberImage(value, accessToken).then((url) => { if (!cancelled) setSrc(url); });
+    return () => { cancelled = true; };
+  }, [value, accessToken]);
+  if (!value) return <div className="pending-photo-compare__empty">None</div>;
+  return src ? <img src={src} alt="" /> : <div className="pending-photo-compare__empty">Loading…</div>;
+}
+
+// t302: organisation public details wait here until Support approves or rejects them.
+function OrgChangesSection({ accessToken }: { accessToken?: string }) {
+  const [revisions, setRevisions] = useState<OrgRevision[]>([]);
+  const [working, setWorking] = useState("");
+  const [message, setMessage] = useState("");
+  const load = useCallback(async () => {
+    if (!accessToken) return;
+    try {
+      const rows = await rest<OrgRevision[]>("org_profile_revisions?select=*,business_profiles(business_name)&status=eq.pending&order=updated_at.asc", {}, accessToken);
+      setRevisions(rows ?? []);
+    } catch (error) {
+      setMessage(`Could not load organisation changes: ${messageFromError(error)}`);
+    }
+  }, [accessToken]);
+  useEffect(() => { void load(); }, [load]);
+  async function review(revision: OrgRevision, approve: boolean) {
+    if (!accessToken) return;
+    let note: string | null = null;
+    if (!approve) {
+      const reason = window.prompt("Reason for not approving (the organisation will see this):", "");
+      if (reason === null) return;
+      if (!reason.trim()) { setMessage("A reason is needed to reject organisation changes."); return; }
+      note = reason.trim();
+    }
+    setWorking(revision.id);
+    setMessage("");
+    try {
+      await rpc("support_review_org_profile_revision", { p_revision_id: revision.id, p_approve: approve, p_support_note: note }, accessToken);
+      setMessage(approve ? "Approved. The new details are live." : "Rejected. The organisation keeps its current public details and has been told why.");
+      await load();
+    } catch (error) {
+      setMessage(messageFromError(error));
+    } finally {
+      setWorking("");
+    }
+  }
+  return (
+    <DashSection icon="seal" title="Organisation Changes" count={revisions.length} itemIDs={revisions.map((r) => r.id)} seenKey="org-changes">
+      {message ? <p className="panel-note">{message}</p> : null}
+      {revisions.length === 0 ? <p className="panel-note">No organisation detail changes are waiting for review.</p> : null}
+      {revisions.map((revision) => {
+        const rows = orgRevisionRows(revision);
+        return (
+          <div className="review-card dash-item" key={revision.id} data-testid="org-revision-review-card">
+            <div className="dash-item__head"><strong>{revision.business_profiles?.business_name ?? "Organisation"}</strong><span className="dash-status dash-status--open">Waiting for review</span></div>
+            <small className="support-inbox__author">Updated {formatDate(revision.updated_at)}</small>
+            {rows.length === 0 ? <p className="panel-note">Only photo framing changed.</p> : (
+              <table className="change-diff__table">
+                <thead><tr><th>Field</th><th>Live now</th><th>Proposed</th></tr></thead>
+                <tbody>{rows.map((row) => (
+                  <tr key={`${row.part}-${row.key}`}>
+                    <th>{row.label}</th>
+                    <td>{row.image ? <span className="change-diff__thumb"><OrgRevisionImage value={row.before} accessToken={accessToken} /></span> : row.before || "—"}</td>
+                    <td>{row.image ? <span className="change-diff__thumb"><OrgRevisionImage value={row.after} accessToken={accessToken} /></span> : row.after || "—"}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            )}
+            <div className="action-row">
+              <button type="button" className="dash-btn dash-btn--go" disabled={Boolean(working)} onClick={() => void review(revision, true)}>{working === revision.id ? "Saving…" : "Approve"}</button>
+              <button type="button" className="dash-btn dash-btn--stop" disabled={Boolean(working)} onClick={() => void review(revision, false)}>Reject</button>
+            </div>
+          </div>
+        );
+      })}
+    </DashSection>
+  );
 }
 
 function DashSection({ icon, title, count, countTone = "alert", defaultOpen = false, itemIDs, seenKey, children }: {
