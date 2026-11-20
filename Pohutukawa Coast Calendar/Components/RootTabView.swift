@@ -33,6 +33,7 @@ struct RootTabView: View {
     @AppStorage("communityCalendar.welcome.v1.dismissedAccounts") private var welcomeDismissedAccounts = ""
     @State private var selectedTab: MainTab = .home
     @State private var isKeyboardVisible = false
+    @State private var tabBarHeight: CGFloat = PCCBottomTabBar.estimatedHeight
     @State private var showBelongingOnboarding = false
     @State private var showWelcome = false
     @State private var welcomePending = false
@@ -62,11 +63,13 @@ struct RootTabView: View {
                     }
                 }
             }
+            .environment(\.pccTabBarHeight, tabBarHeight)
             .transition(.opacity.combined(with: .scale(scale: 0.995)))
             .animation(.easeOut(duration: 0.18), value: selectedTab)
 
             if !isKeyboardVisible {
                 PCCBottomTabBar(selectedTab: $selectedTab)
+                    .pccReportsTabBarHeight() // t318: measured so tab content clears the real bar height
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
@@ -83,6 +86,7 @@ struct RootTabView: View {
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.9), value: isKeyboardVisible)
+        .pccProvidesTabBarHeight($tabBarHeight)
         .pccTracksKeyboardVisibility($isKeyboardVisible)
         .onReceive(NotificationCenter.default.publisher(for: CreateListingPrefill.openNotification)) { _ in
             // t275: Org Calendar "Create on this day" lands on the normal Create tab.
@@ -373,22 +377,68 @@ struct BelongingPromptButton: View {
     }
 }
 
+/// t318: the floating tab bar's real on-screen height (bar + its bottom gap), measured in RootTabView
+/// and handed to every tab so scroll content can clear it on any iPhone size, text size or safe area.
+private struct PCCTabBarHeightKey: EnvironmentKey {
+    static let defaultValue: CGFloat = PCCBottomTabBar.estimatedHeight
+}
+
+private struct PCCTabBarHeightPreference: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+extension EnvironmentValues {
+    var pccTabBarHeight: CGFloat {
+        get { self[PCCTabBarHeightKey.self] }
+        set { self[PCCTabBarHeightKey.self] = newValue }
+    }
+}
+
 extension View {
-    /// t270: bottom room for the floating tab bar on every scrollable tab screen (and screens pushed inside a tab),
-    /// so the last card and its buttons scroll fully above the bar and can be tapped without holding.
+    /// t270/t318: bottom room for the floating tab bar on every scrollable tab screen (and screens pushed inside a tab),
+    /// so the last card and its buttons scroll fully above the bar with comfortable space for tapping.
     /// Applied on the scroll view itself so the scroll content inset grows (a parent inset doesn't reach UIKit lists).
+    /// The inset sits on top of the system safe area, so the Home indicator is already accounted for.
     func pccTabBarClearance() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
+        modifier(PCCTabBarClearance())
+    }
+
+    /// t318: reports this view's height as the tab bar height (used by RootTabView on PCCBottomTabBar).
+    func pccReportsTabBarHeight() -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: PCCTabBarHeightPreference.self, value: proxy.size.height)
+            }
+        )
+    }
+
+    /// t318: stores the reported tab bar height and passes it to the tab content via the environment.
+    func pccProvidesTabBarHeight(_ height: Binding<CGFloat>) -> some View {
+        onPreferenceChange(PCCTabBarHeightPreference.self) { value in
+            if value > 0, abs(value - height.wrappedValue) > 0.5 { height.wrappedValue = value }
+        }
+    }
+}
+
+private struct PCCTabBarClearance: ViewModifier {
+    @Environment(\.pccTabBarHeight) private var tabBarHeight
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
             Color.clear
-                .frame(height: PCCBottomTabBar.contentClearance)
+                .frame(height: tabBarHeight + PCCBottomTabBar.contentMargin)
                 .allowsHitTesting(false)
         }
     }
 }
 
 struct PCCBottomTabBar: View {
-    /// t270: bar height (48pt row + 18pt inner padding + 14pt bottom gap = 80) plus a 16pt margin above it.
-    static let contentClearance: CGFloat = 96
+    /// t318: fallback before the bar is measured: 7pt padding + 66pt tallest item (Create: 48 + 2x9) + 7pt padding
+    /// + 14pt bottom gap = 94pt. (The old fixed 96pt clearance left only ~2pt above the bar.)
+    static let estimatedHeight: CGFloat = 94
+    /// t318: comfortable space between the last card and the top of the bar.
+    static let contentMargin: CGFloat = 28
 
     @Binding var selectedTab: MainTab
 
