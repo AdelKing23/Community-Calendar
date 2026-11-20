@@ -47,3 +47,13 @@ Rollback (reverse order):
 Export by Isaac (pg_dump, 4:37 pm) verified: 29 tables, every row count matched live; then
 `drop schema backup_20261016 cascade` (`t302_04_drop_backup_20261016.sql`). Confirmed gone.
 Restore: `supabase/rollbacks/t302_04_drop_backup_20261016_rollback.md` (psql from the export file).
+
+# t302_05/06 – clean-up of photos left unused after edits (20 Nov 2026)
+Applied live: `t302_05_storage_orphan_cleanup.sql` – log table `storage_cleanup_log` (Support-read only) and
+service-role-only, read-only functions `storage_orphan_candidates(grace)` / `storage_cleanup_dry_run(grace)` /
+`storage_cleanup_record(...)`. Grace is never below 7 days. Only edit-related photos qualify, and any mention of the
+path in any public table keeps it (history-only columns excepted). Removes nothing by itself.
+Dry run (live): 0 photos eligible (only 2 files exist; both in use). Rule test: `t302_verify_05_cleanup_always_rolls_back.sql`.
+NOT applied (needs an edge deploy go-ahead): `supabase/functions/storage-orphan-cleanup` + `t302_06_..._schedule.sql`
+(daily 03:30 NZ, delete mode, max 100/run, re-checks each photo, logs every outcome).
+Rollback: `supabase/rollbacks/t302_05_storage_orphan_cleanup_rollback.sql`.
