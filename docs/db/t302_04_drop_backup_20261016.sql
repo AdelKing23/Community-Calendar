@@ -1,0 +1,11 @@
+-- t302_04: remove the 16 Oct full data copy from the live database (applied live 20 Nov 2026, 4:40 pm NZDT).
+-- Authorised by Isaac (t295 widget 12:54 pm; t302 "take a full export first, then delete the old copy").
+-- Before dropping:
+--   * Isaac ran pg_dump himself at 4:37 pm NZDT:
+--     ~/Projects/CoastCalendar-backups/t295/backup_20261016_full.sql
+--     562,526 bytes, md5 c637a239af2815b5a16b4d04deb53aa4, 29 CREATE TABLE + 29 COPY, ends "dump complete".
+--   * Row counts of all 29 tables in the file matched live backup_20261016 exactly
+--     (e.g. auth_users 14, events 36, support_audit_events 157, event_analytics_events 258).
+--   * The schema held only those 29 tables (no views, functions, sequences); nothing outside depended on it.
+-- After: schema gone (0 objects in any backup* schema); live events/users untouched.
+drop schema backup_20261016 cascade;

@@ -42,3 +42,8 @@ Verified with `t302_verify_02_03_live_always_rolls_back.sql` (always ends in an 
 Rollback (reverse order):
 1. `supabase/rollbacks/t302_03_org_public_details_review_rollback.sql` (pending org revisions are lost)
 2. `supabase/rollbacks/t302_02_listing_edit_review_photo_notify_rollback.sql`
+
+# t302_04 – 16 Oct data copy deleted (20 Nov 2026, 4:40 pm NZDT)
+Export by Isaac (pg_dump, 4:37 pm) verified: 29 tables, every row count matched live; then
+`drop schema backup_20261016 cascade` (`t302_04_drop_backup_20261016.sql`). Confirmed gone.
+Restore: `supabase/rollbacks/t302_04_drop_backup_20261016_rollback.md` (psql from the export file).
