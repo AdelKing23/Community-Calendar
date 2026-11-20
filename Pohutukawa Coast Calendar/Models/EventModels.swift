@@ -393,16 +393,31 @@ enum EventReviewReason: String, CaseIterable, Identifiable, Hashable, Codable {
 enum EventChangeValue: Hashable, Codable {
     case string(String)
     case bool(Bool)
+    /// t302: numbers, nested objects (a pending photo) and nulls can appear in proposed changes and org revisions.
+    case number(Double)
+    case object([String: EventChangeValue])
+    case null
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
 
+        if container.decodeNil() {
+            self = .null
+            return
+        }
         if let value = try? container.decode(Bool.self) {
             self = .bool(value)
             return
         }
-
-        self = .string(try container.decode(String.self))
+        if let value = try? container.decode(Double.self) {
+            self = .number(value)
+            return
+        }
+        if let value = try? container.decode(String.self) {
+            self = .string(value)
+            return
+        }
+        self = .object(try container.decode([String: EventChangeValue].self))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -413,6 +428,16 @@ enum EventChangeValue: Hashable, Codable {
             try container.encode(value)
         case .bool(let value):
             try container.encode(value)
+        case .number(let value):
+            if value.rounded() == value, abs(value) < 1e15 {
+                try container.encode(Int(value))
+            } else {
+                try container.encode(value)
+            }
+        case .object(let value):
+            try container.encode(value)
+        case .null:
+            try container.encodeNil()
         }
     }
 
@@ -422,6 +447,28 @@ enum EventChangeValue: Hashable, Codable {
             return value
         case .bool(let value):
             return value ? "Yes" : "No"
+        case .number(let value):
+            return value.rounded() == value ? String(Int(value)) : String(value)
+        case .object(let value):
+            return value["storage_path"] == nil ? "Updated" : "New photo"
+        case .null:
+            return ""
+        }
+    }
+
+    var stringValue: String? {
+        switch self {
+        case .string(let value): return value
+        case .number: return displayText
+        default: return nil
+        }
+    }
+
+    var doubleValue: Double? {
+        switch self {
+        case .number(let value): return value
+        case .string(let value): return Double(value)
+        default: return nil
         }
     }
 }
@@ -442,9 +489,17 @@ struct EventChangeRequest: Identifiable, Hashable {
     let createdAt: Date
     let updatedAt: Date
     let event: LocalEvent?
+    /// t302: a replacement photo waiting in this request (signed for the owner or Support to preview).
+    var pendingPhoto: EventImage? = nil
 
     var isPending: Bool {
         status == .pending
+    }
+
+    /// t302: storage path of the replacement photo proposed in this request, if any.
+    var newImagePath: String? {
+        guard case .object(let image)? = proposedChanges["new_image"] else { return nil }
+        return image["storage_path"]?.stringValue
     }
 
     var supportTitle: String {

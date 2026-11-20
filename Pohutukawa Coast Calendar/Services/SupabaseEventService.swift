@@ -305,9 +305,27 @@ protocol MemberNoticeManaging {
 
 protocol EventChangeRequesting {
     func createEditRequest(event: LocalEvent, draft: ListingEditDraft, requesterID: UUID, requesterNote: String?, accessToken: String) async throws
+    /// t302: an edit request that can also carry a replacement photo (held privately until Support approves).
+    func createEditRequest(event: LocalEvent, draft: ListingEditDraft, newPhoto: ListingPhotoUpload?, requesterID: UUID, requesterNote: String?, accessToken: String) async throws
     func createRemovalRequest(event: LocalEvent, requesterID: UUID, requesterNote: String?, accessToken: String) async throws
     func archiveOwnListing(eventID: UUID, accessToken: String) async throws
     func fetchMyChangeRequests(userID: UUID, accessToken: String) async throws -> [EventChangeRequest]
+}
+
+extension EventChangeRequesting {
+    func createEditRequest(event: LocalEvent, draft: ListingEditDraft, newPhoto: ListingPhotoUpload?, requesterID: UUID, requesterNote: String?, accessToken: String) async throws {
+        try await createEditRequest(event: event, draft: draft, requesterID: requesterID, requesterNote: requesterNote, accessToken: accessToken)
+    }
+}
+
+/// t302: approved organisations' public-detail changes wait for Support (public.org_profile_revisions).
+protocol OrgProfileRevisionManaging {
+    func fetchPendingOrgRevision(profileID: UUID, accessToken: String) async throws -> OrgProfileRevision?
+    func fetchLatestOrgRevision(profileID: UUID, accessToken: String) async throws -> OrgProfileRevision?
+    func withdrawOrgRevision(id: UUID, accessToken: String) async throws
+    func fetchSupportOrgRevisions(accessToken: String) async throws -> [OrgProfileRevision]
+    func supportReviewOrgRevision(id: UUID, approve: Bool, note: String?, accessToken: String) async throws
+    func memberProfileImageRequest(path: String?, accessToken: String?) -> URLRequest?
 }
 
 protocol PublishedEventFetching {
@@ -472,7 +490,7 @@ struct UserNotificationRecord: Identifiable, Hashable {
     let createdAt: Date
 }
 
-struct SupabaseEventService: EventListingSubmitting, UserListingFetching, BusinessAccountManaging, BusinessProfileFetching, MemberPublicProfileManaging, MemberFollowingManaging, MemberNoticeManaging, EventChangeRequesting, PublishedEventFetching, LocationScopeFetching, NearestLocationScopeResolving, PollResponding, ListingAnalyticsFetching, EventAnalyticsRecording, AppOpenAnalyticsReporting, SupportRequestSubmitting, EventReportSubmitting, UserNotificationFetching, PushNotificationRegistering, OwnerAuthenticating, OwnerEventReviewing {
+struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting, UserListingFetching, BusinessAccountManaging, BusinessProfileFetching, MemberPublicProfileManaging, MemberFollowingManaging, MemberNoticeManaging, EventChangeRequesting, PublishedEventFetching, LocationScopeFetching, NearestLocationScopeResolving, PollResponding, ListingAnalyticsFetching, EventAnalyticsRecording, AppOpenAnalyticsReporting, SupportRequestSubmitting, EventReportSubmitting, UserNotificationFetching, PushNotificationRegistering, OwnerAuthenticating, OwnerEventReviewing {
     static let publicMemberProfileResource = "public_member_profiles"
     static let publicHostDirectoryResource = "public_host_directory"
     static let publicEventsResource = "public_events"
@@ -1616,6 +1634,107 @@ struct SupabaseEventService: EventListingSubmitting, UserListingFetching, Busine
         )
     }
 
+    func createEditRequest(
+        event: LocalEvent,
+        draft: ListingEditDraft,
+        newPhoto: ListingPhotoUpload?,
+        requesterID: UUID,
+        requesterNote: String?,
+        accessToken: String
+    ) async throws {
+        var changes = draft.proposedChanges
+        if let newPhoto {
+            // t302: private "pending-edits" folder: only the owner and Support can read it until Support approves.
+            let storagePath = "\(requesterID.uuidString.lowercased())/\(event.id.uuidString.lowercased())/pending-edits/\(UUID().uuidString.lowercased()).jpg"
+            try await uploadStorageObject(data: newPhoto.data, storagePath: storagePath, mimeType: newPhoto.mimeType, accessToken: accessToken)
+            changes["new_image"] = .object([
+                "storage_path": .string(storagePath),
+                "width": .number(Double(newPhoto.width)),
+                "height": .number(Double(newPhoto.height)),
+                "mime_type": .string(newPhoto.mimeType),
+                "byte_size": .number(Double(newPhoto.byteSize))
+            ])
+        }
+        try await insertChangeRequest(
+            EventChangeRequestInsert(
+                eventID: event.id,
+                requestedBy: requesterID,
+                changeType: .editRequest,
+                proposedChanges: changes,
+                requesterNote: requesterNote?.trimmed.nilIfEmpty
+            ),
+            accessToken: accessToken
+        )
+    }
+
+    // MARK: t302 organisation changes held for Support review
+
+    func fetchPendingOrgRevision(profileID: UUID, accessToken: String) async throws -> OrgProfileRevision? {
+        try await fetchOrgRevisions(query: [
+            URLQueryItem(name: "business_profile_id", value: "eq.\(profileID.uuidString.lowercased())"),
+            URLQueryItem(name: "status", value: "eq.pending"),
+            URLQueryItem(name: "limit", value: "1")
+        ], accessToken: accessToken).first
+    }
+
+    func fetchLatestOrgRevision(profileID: UUID, accessToken: String) async throws -> OrgProfileRevision? {
+        try await fetchOrgRevisions(query: [
+            URLQueryItem(name: "business_profile_id", value: "eq.\(profileID.uuidString.lowercased())"),
+            URLQueryItem(name: "status", value: "neq.withdrawn"),
+            URLQueryItem(name: "order", value: "updated_at.desc"),
+            URLQueryItem(name: "limit", value: "1")
+        ], accessToken: accessToken).first
+    }
+
+    func fetchSupportOrgRevisions(accessToken: String) async throws -> [OrgProfileRevision] {
+        try await fetchOrgRevisions(query: [
+            URLQueryItem(name: "status", value: "eq.pending"),
+            URLQueryItem(name: "order", value: "updated_at.asc"),
+            URLQueryItem(name: "limit", value: "50")
+        ], accessToken: accessToken)
+    }
+
+    func withdrawOrgRevision(id: UUID, accessToken: String) async throws {
+        guard let url = rpcURL(functionName: "owner_withdraw_org_profile_revision") else {
+            throw SupabaseServiceError.notConfigured
+        }
+        struct Body: Encodable { let p_revision_id: UUID }
+        let request = try rpcRequest(url: url, body: Body(p_revision_id: id), accessToken: accessToken)
+        let (data, response) = try await session.data(for: request)
+        try validate(response, data: data)
+    }
+
+    func supportReviewOrgRevision(id: UUID, approve: Bool, note: String?, accessToken: String) async throws {
+        guard let url = rpcURL(functionName: "support_review_org_profile_revision") else {
+            throw SupabaseServiceError.notConfigured
+        }
+        struct Body: Encodable {
+            let p_revision_id: UUID
+            let p_approve: Bool
+            let p_support_note: String?
+        }
+        let request = try rpcRequest(
+            url: url,
+            body: Body(p_revision_id: id, p_approve: approve, p_support_note: note?.trimmed.nilIfEmpty),
+            accessToken: accessToken
+        )
+        let (data, response) = try await session.data(for: request)
+        try validate(response, data: data)
+    }
+
+    private func fetchOrgRevisions(query: [URLQueryItem], accessToken: String) async throws -> [OrgProfileRevision] {
+        guard let restURL = SupabaseConfiguration.restURL?.appendingPathComponent("org_profile_revisions"),
+              SupabaseConfiguration.isConfigured,
+              var components = URLComponents(url: restURL, resolvingAgainstBaseURL: false) else {
+            throw SupabaseServiceError.notConfigured
+        }
+        components.queryItems = [URLQueryItem(name: "select", value: "*,business_profiles(business_name)")] + query
+        guard let url = components.url else { throw SupabaseServiceError.notConfigured }
+        let (data, response) = try await session.data(for: request(url: url, accessToken: accessToken))
+        try validate(response, data: data)
+        return try decoder.decode([OrgProfileRevision].self, from: data)
+    }
+
     func createRemovalRequest(
         event: LocalEvent,
         requesterID: UUID,
@@ -2494,7 +2613,23 @@ struct SupabaseEventService: EventListingSubmitting, UserListingFetching, Busine
         for record in records {
             let eventImages = record.event?.eventImages ?? []
             let signedImages = await signedEventImages(from: eventImages, eventID: record.eventID, accessToken: accessToken)
-            requests.append(record.changeRequest(event: record.event?.localEvent(images: signedImages)))
+            var request = record.changeRequest(event: record.event?.localEvent(images: signedImages))
+            if let path = request.newImagePath {
+                // t302: preview of the replacement photo waiting for Support (owner and Support can sign it).
+                let signedURL = try? await signedStorageURL(storagePath: path, accessToken: accessToken)
+                request.pendingPhoto = EventImage(
+                    id: request.id,
+                    eventID: request.eventID,
+                    storagePath: path,
+                    position: 0,
+                    mimeType: "image/jpeg",
+                    byteSize: nil,
+                    width: nil,
+                    height: nil,
+                    signedURL: signedURL ?? nil
+                )
+            }
+            requests.append(request)
         }
 
         return requests

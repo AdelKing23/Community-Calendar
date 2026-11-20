@@ -2852,10 +2852,14 @@ struct BusinessPlansScreen: View {
     @State private var showPlanSelectionConfirmation = false
     @State private var didApplyEntry = false
     @State private var scrollTarget: String?
+    // t302: an approved organisation's public changes wait for Support (live page keeps the old details).
+    @State private var pendingOrgRevision: OrgProfileRevision?
+    @State private var latestOrgRevision: OrgProfileRevision?
     let entry: BusinessPlansEntry
     let onNavigateCreate: () -> Void
     private let service: BusinessAccountManaging & MemberPublicProfileManaging = SupabaseEventService()
     private let subscriptionProcessor = SupabaseAppleBusinessSubscriptionService()
+    private let revisionService: OrgProfileRevisionManaging = SupabaseEventService()
 
     init(entry: BusinessPlansEntry = .dashboard, onNavigateCreate: @escaping () -> Void = {}) {
         self.entry = entry
@@ -3020,7 +3024,8 @@ struct BusinessPlansScreen: View {
             },
             onRemoveAvatarImage: {
                 removeMemberImage(.avatar)
-            }
+            },
+            reviewNotice: orgReviewNotice
         )
     }
 
@@ -3046,8 +3051,60 @@ struct BusinessPlansScreen: View {
                 }
             }
 
+            if let orgReviewNotice {
+                OrgReviewStatusCard(text: orgReviewNotice, isPending: pendingOrgRevision != nil)
+            }
+
             if let message {
                 SettingsInfoMessage(icon: "info.circle", title: "Member page status", message: message)
+            }
+        }
+    }
+
+    private var orgReviewNotice: String? {
+        if let pendingOrgRevision {
+            return "Waiting for Support review: \(pendingOrgRevision.changedFieldSummary). Your public page keeps showing the current details until Support approves. The editor shows your changes."
+        }
+        if let latestOrgRevision, latestOrgRevision.status == "rejected",
+           let reviewedAt = latestOrgRevision.reviewedAt, reviewedAt > Date().addingTimeInterval(-14 * 24 * 3600) {
+            let why = latestOrgRevision.supportNote.map { " Support said: \($0)" } ?? ""
+            return "Support didn't approve your last changes, so your page still shows the previous details.\(why)"
+        }
+        return nil
+    }
+
+    /// t302: loads the organisation's latest change and, while one is pending, shows the owner their submitted
+    /// values in the editors (the live rows still hold the approved values).
+    @MainActor
+    private func loadOrgRevision(profileID: UUID, accessToken: String, context: UserAccountContext) async {
+        let pending = try? await revisionService.fetchPendingOrgRevision(profileID: profileID, accessToken: accessToken)
+        let latest = try? await revisionService.fetchLatestOrgRevision(profileID: profileID, accessToken: accessToken)
+        guard userSessionStore.isCurrent(context) else { return }
+        pendingOrgRevision = pending ?? nil
+        latestOrgRevision = latest ?? nil
+        guard let revision = pending ?? nil else { return }
+        applyPendingBusinessChanges(revision.businessChanges)
+        var overlaid = serverConfirmedPublicDraft
+        OrgReviewCopy.apply(revision.publicChanges, to: &overlaid)
+        publicDraft = overlaid
+        serverConfirmedPublicDraft = overlaid
+    }
+
+    @MainActor
+    private func applyPendingBusinessChanges(_ changes: [String: EventChangeValue]) {
+        for (key, value) in changes {
+            switch key {
+            case "business_name": draft.name = value.stringValue ?? draft.name
+            case "organisation_type": draft.organisationType = value.stringValue.flatMap(BusinessOrganisationType.init(rawValue:)) ?? draft.organisationType
+            case "about": draft.about = value.stringValue ?? ""
+            case "website": draft.website = value.stringValue ?? ""
+            case "hero_image_url": draft.heroImageURL = value.stringValue ?? ""
+            case "avatar_image_url": draft.avatarImageURL = value.stringValue ?? ""
+            case "hero_image_position_x": draft.heroImagePositionX = value.doubleValue ?? draft.heroImagePositionX
+            case "hero_image_position_y": draft.heroImagePositionY = value.doubleValue ?? draft.heroImagePositionY
+            case "avatar_image_position_x": draft.avatarImagePositionX = value.doubleValue ?? draft.avatarImagePositionX
+            case "avatar_image_position_y": draft.avatarImagePositionY = value.doubleValue ?? draft.avatarImagePositionY
+            default: break
             }
         }
     }
@@ -3811,6 +3868,7 @@ struct BusinessPlansScreen: View {
                     accessToken: activeSession.accessToken,
                     context: activeContext
                 )
+                await loadOrgRevision(profileID: profile.id, accessToken: activeSession.accessToken, context: activeContext)
             } else if draft.email.isEmpty {
                 draft.email = activeSession.email ?? ""
                 publicProfile = nil
@@ -3981,7 +4039,10 @@ struct BusinessPlansScreen: View {
                     emailVerificationNeeded: !activeSession.isEmailVerified
                 )
             } else {
-                message = "Member page saved."
+                await loadOrgRevision(profileID: profile.id, accessToken: activeSession.accessToken, context: requestContext)
+                message = pendingOrgRevision?.businessChanges.isEmpty == false
+                    ? OrgReviewCopy.savedForReview
+                    : "Member page saved."
             }
         } catch {
             handleMembershipSaveError(error)
@@ -4751,15 +4812,21 @@ struct BusinessPlansScreen: View {
             )
             guard userSessionStore.isCurrent(requestContext) else { return }
             applySavedPublicProfile(confirmed)
-            await retireReplacedMemberImages(
-                previousHeroPath: previousHeroPath,
-                previousAvatarPath: previousAvatarPath,
-                savedDraft: PublicMemberProfileDraft(profile: confirmed),
-                accessToken: session.accessToken
-            )
-            message = confirmed.publishedAt == nil
-                ? "Your public home page details are saved and confirmed. Publication remains server-controlled."
-                : "Your public home page details are saved."
+            await loadOrgRevision(profileID: profileID, accessToken: session.accessToken, context: requestContext)
+            if pendingOrgRevision?.publicChanges.isEmpty == false {
+                // t302: held for Support. The live page still uses the old photos, so nothing is deleted.
+                message = OrgReviewCopy.savedForReview
+            } else {
+                await retireReplacedMemberImages(
+                    previousHeroPath: previousHeroPath,
+                    previousAvatarPath: previousAvatarPath,
+                    savedDraft: PublicMemberProfileDraft(profile: confirmed),
+                    accessToken: session.accessToken
+                )
+                message = confirmed.publishedAt == nil
+                    ? "Your public home page details are saved and confirmed. Publication remains server-controlled."
+                    : "Your public home page details are saved."
+            }
             showHomePageEditor = false
             if entry == .homePage { dismiss() }
         } catch {
@@ -5028,6 +5095,7 @@ struct MemberHomePageEditorSheet: View {
     let onDiscard: () -> Void
     let onRemoveHeroImage: () -> Void
     let onRemoveAvatarImage: () -> Void
+    var reviewNotice: String? = nil
     @State private var showDiscardConfirmation = false
 
     private let locationCatalog = LocationCatalog.local
@@ -5038,6 +5106,15 @@ struct MemberHomePageEditorSheet: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
+                    if let reviewNotice {
+                        OrgReviewStatusCard(text: reviewNotice, isPending: true)
+                    } else {
+                        Label("Changes to an approved organisation's page are checked by Support before they go live.", systemImage: "checkmark.shield")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(PCCTheme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     previewHeader
 
                     Button(action: onDone) {
@@ -6348,8 +6425,8 @@ struct MyListingsSettingsScreen: View {
                 )
             }
             .sheet(item: $selectedEditListing) { listing in
-                ListingEditRequestSheet(listing: listing) { draft, note in
-                    await submitEditRequest(for: listing, draft: draft, note: note)
+                ListingEditRequestSheet(listing: listing) { draft, note, newPhoto in
+                    await submitEditRequest(for: listing, draft: draft, note: note, newPhoto: newPhoto)
                 }
             }
             .sheet(item: $selectedRemovalListing) { listing in
@@ -6422,7 +6499,7 @@ struct MyListingsSettingsScreen: View {
     }
 
     @MainActor
-    private func submitEditRequest(for listing: LocalEvent, draft: ListingEditDraft, note: String?) async {
+    private func submitEditRequest(for listing: LocalEvent, draft: ListingEditDraft, note: String?, newPhoto: ListingPhotoUpload? = nil) async {
         guard let session = userSessionStore.session else { return }
 
         do {
@@ -6431,11 +6508,12 @@ struct MyListingsSettingsScreen: View {
             try await service.createEditRequest(
                 event: listing,
                 draft: draft,
+                newPhoto: newPhoto,
                 requesterID: activeSession.userID,
                 requesterNote: note,
                 accessToken: activeSession.accessToken
             )
-            actionMessage = "Edit request sent for \(listing.title)."
+            actionMessage = "Edit sent for \(listing.title). It's waiting for Support review; the public listing stays as it is until then."
             selectedEditListing = nil
             await loadListings()
         } catch {
@@ -6969,5 +7047,55 @@ struct OwnerSupportRow: View {
             RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous)
                 .stroke(.white.opacity(0.70), lineWidth: 1)
         )
+    }
+}
+
+
+/// t302 copy and helpers for organisation changes that wait for Support.
+enum OrgReviewCopy {
+    static let savedForReview = "Saved and sent to Support for review. Your public page keeps showing the current details until Support approves the changes. You'll get a notification either way."
+
+    static func apply(_ changes: [String: EventChangeValue], to draft: inout PublicMemberProfileDraft) {
+        for (key, value) in changes {
+            switch key {
+            case "display_name": draft.displayName = value.stringValue ?? draft.displayName
+            case "area_scope_id": draft.areaScopeID = value.stringValue ?? draft.areaScopeID
+            case "bio": draft.bio = value.stringValue ?? ""
+            case "public_contact_name": draft.publicContactName = value.stringValue ?? ""
+            case "public_contact_email": draft.publicContactEmail = value.stringValue ?? ""
+            case "public_phone": draft.publicPhone = value.stringValue ?? ""
+            case "public_location_text": draft.publicLocationText = value.stringValue ?? ""
+            case "public_address": draft.publicAddress = value.stringValue ?? ""
+            case "public_website": draft.publicWebsite = value.stringValue ?? ""
+            case "avatar_image_path": draft.avatarImagePath = value.stringValue
+            case "hero_image_path": draft.heroImagePath = value.stringValue
+            case "avatar_image_position_x": draft.avatarImagePositionX = value.doubleValue ?? draft.avatarImagePositionX
+            case "avatar_image_position_y": draft.avatarImagePositionY = value.doubleValue ?? draft.avatarImagePositionY
+            case "hero_image_position_x": draft.heroImagePositionX = value.doubleValue ?? draft.heroImagePositionX
+            case "hero_image_position_y": draft.heroImagePositionY = value.doubleValue ?? draft.heroImagePositionY
+            default: break
+            }
+        }
+    }
+}
+
+struct OrgReviewStatusCard: View {
+    let text: String
+    let isPending: Bool
+
+    var body: some View {
+        Label {
+            Text(text)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(PCCTheme.text)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: isPending ? "clock.badge.exclamationmark" : "exclamationmark.circle.fill")
+                .foregroundStyle(isPending ? PCCTheme.pohutukawaOrange : PCCTheme.pohutukawaRed)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background((isPending ? PCCTheme.pohutukawaOrange : PCCTheme.pohutukawaRed).opacity(0.08), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+        .accessibilityIdentifier("orgReviewStatusCard")
     }
 }

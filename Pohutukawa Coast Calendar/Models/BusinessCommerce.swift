@@ -684,3 +684,115 @@ struct BusinessAccountState: Equatable {
 
     static let empty = BusinessAccountState(profile: nil, subscriptions: [], sponsorRequests: [])
 }
+
+/// t302: an approved organisation's public-detail change waiting for Support (public.org_profile_revisions).
+/// `proposed` / `beforeValues` have the shape {"business": {column: value}, "public": {column: value}}.
+struct OrgProfileRevision: Identifiable, Decodable, Hashable {
+    struct ProfileName: Decodable, Hashable {
+        let businessName: String?
+        enum CodingKeys: String, CodingKey { case businessName = "business_name" }
+    }
+
+    let id: UUID
+    let businessProfileID: UUID
+    let status: String
+    let proposed: [String: [String: EventChangeValue]]
+    let beforeValues: [String: [String: EventChangeValue]]
+    let supportNote: String?
+    let reviewedAt: Date?
+    let createdAt: Date
+    let updatedAt: Date
+    let profile: ProfileName?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case businessProfileID = "business_profile_id"
+        case status
+        case proposed
+        case beforeValues = "before_values"
+        case supportNote = "support_note"
+        case reviewedAt = "reviewed_at"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case profile = "business_profiles"
+    }
+
+    var isPending: Bool { status == "pending" }
+    var businessChanges: [String: EventChangeValue] { proposed["business"] ?? [:] }
+    var publicChanges: [String: EventChangeValue] { proposed["public"] ?? [:] }
+
+    struct Row: Hashable {
+        let key: String
+        let label: String
+        let before: String
+        let after: String
+        let isImage: Bool
+        let beforeImagePath: String?
+        let afterImagePath: String?
+    }
+
+    /// Before/after rows for Support, in a stable order. Image crop-only moves are folded into one row.
+    var rows: [Row] {
+        var result: [Row] = []
+        for part in ["public", "business"] {
+            let changes = proposed[part] ?? [:]
+            let before = beforeValues[part] ?? [:]
+            for key in OrgProfileRevision.order where changes[key] != nil {
+                let isImage = key.hasSuffix("_image_path") || key.hasSuffix("_image_url")
+                let label = OrgProfileRevision.label(for: key, part: part)
+                result.append(Row(
+                    key: part + "." + key,
+                    label: label,
+                    before: before[key]?.displayText.nilIfBlank ?? "(empty)",
+                    after: changes[key]?.displayText.nilIfBlank ?? "(removed)",
+                    isImage: isImage,
+                    beforeImagePath: isImage ? before[key]?.stringValue : nil,
+                    afterImagePath: isImage ? changes[key]?.stringValue : nil
+                ))
+            }
+            let cropKeys = changes.keys.filter { $0.contains("_position_") }
+            if !cropKeys.isEmpty {
+                result.append(Row(key: part + ".crop", label: "Photo framing", before: "Previous framing", after: "New framing", isImage: false, beforeImagePath: nil, afterImagePath: nil))
+            }
+        }
+        return result
+    }
+
+    var changedFieldSummary: String {
+        let labels = rows.map(\.label)
+        return labels.isEmpty ? "details" : labels.joined(separator: ", ")
+    }
+
+    static let order = [
+        "display_name", "business_name", "organisation_type", "bio", "about", "area_scope_id",
+        "public_website", "website", "public_contact_name", "public_contact_email", "public_phone",
+        "public_location_text", "public_address", "avatar_image_path", "avatar_image_url",
+        "hero_image_path", "hero_image_url"
+    ]
+
+    static func label(for key: String, part: String) -> String {
+        switch key {
+        case "display_name": return "Page name"
+        case "business_name": return "Organisation name"
+        case "organisation_type": return "Organisation type"
+        case "bio": return "Page description"
+        case "about": return "About"
+        case "area_scope_id": return "Area"
+        case "public_website", "website": return "Website"
+        case "public_contact_name": return "Public contact name"
+        case "public_contact_email": return "Public email"
+        case "public_phone": return "Public phone"
+        case "public_location_text": return "Location"
+        case "public_address": return "Address"
+        case "avatar_image_path", "avatar_image_url": return "Logo / profile photo"
+        case "hero_image_path", "hero_image_url": return "Banner photo"
+        default: return key.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+}
+
+private extension String {
+    var nilIfBlank: String? {
+        trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : self
+    }
+}

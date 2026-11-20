@@ -185,6 +185,11 @@ struct SupportDashboard: View {
     @State private var memberSubscriptions: [BusinessSubscriptionRecord] = []
     @State private var updatingMemberProfileID: UUID?
     @State private var selectedMemberReviewAction: MemberReviewAction?
+    // t302: organisation public-detail changes waiting for Support.
+    @State private var orgRevisions: [OrgProfileRevision] = []
+    @State private var updatingRevisionID: UUID?
+    @State private var rejectingRevision: OrgProfileRevision?
+    private let revisionService: OrgProfileRevisionManaging = SupabaseEventService()
 
     private var pendingEvents: [LocalEvent] {
         events
@@ -356,6 +361,20 @@ struct SupportDashboard: View {
                     }
                 )
 
+                OrgChangesReviewPanel(
+                    revisions: orgRevisions,
+                    updatingRevisionID: updatingRevisionID,
+                    imageRequest: { path in
+                        revisionService.memberProfileImageRequest(path: path, accessToken: userSessionStore.session?.accessToken)
+                    },
+                    onApprove: { revision in
+                        Task { await reviewOrgRevision(revision, approve: true, note: nil) }
+                    },
+                    onReject: { revision in
+                        rejectingRevision = revision
+                    }
+                )
+
                 PendingListingsReviewPanel(
                     events: pendingEvents,
                     updatingEventID: updatingEventID,
@@ -434,6 +453,11 @@ struct SupportDashboard: View {
                 await updateSupportRequest(request, status: status, supportNote: note)
             }
         }
+        .sheet(item: $rejectingRevision) { revision in
+            OrgRevisionRejectSheet(revision: revision) { note in
+                await reviewOrgRevision(revision, approve: false, note: note)
+            }
+        }
         .sheet(item: $selectedMemberReviewAction) { action in
             MemberProfileDecisionSheet(profile: action.profile, kind: action.kind) { reason, note in
                 switch action.kind {
@@ -480,6 +504,13 @@ struct SupportDashboard: View {
             var loadedEventReports: [EventReportRecord] = []
             var loadedMemberProfiles: [BusinessProfileRecord] = []
             var loadedMemberSubscriptions: [BusinessSubscriptionRecord] = []
+            var loadedOrgRevisions: [OrgProfileRevision] = []
+
+            do {
+                loadedOrgRevisions = try await revisionService.fetchSupportOrgRevisions(accessToken: activeSession.accessToken)
+            } catch {
+                issues.append("Organisation changes could not be loaded: \(error.pccUserFacingMessage)")
+            }
 
             do {
                 loadedEvents = try await supportService.fetchOwnerEvents(accessToken: activeSession.accessToken)
@@ -524,6 +555,7 @@ struct SupportDashboard: View {
             eventReports = loadedEventReports
             memberProfiles = loadedMemberProfiles
             memberSubscriptions = loadedMemberSubscriptions
+            orgRevisions = loadedOrgRevisions
             supportDataIssues = issues
             isLoading = false
         } catch {
@@ -611,6 +643,25 @@ struct SupportDashboard: View {
         } catch {
             updatingRequestID = nil
             loadError = "Could not reject this request. If your session expired, log out and sign in again."
+        }
+    }
+
+    @MainActor
+    private func reviewOrgRevision(_ revision: OrgProfileRevision, approve: Bool, note: String?) async {
+        updatingRevisionID = revision.id
+        actionMessage = nil
+        defer { updatingRevisionID = nil }
+        do {
+            await userSessionStore.refreshIfNeeded()
+            guard let token = userSessionStore.session?.accessToken else { throw SupabaseServiceError.notConfigured }
+            try await revisionService.supportReviewOrgRevision(id: revision.id, approve: approve, note: note, accessToken: token)
+            let name = revision.profile?.businessName ?? "The organisation"
+            actionMessage = approve
+                ? "\(name)'s changes are live. The owner has been told."
+                : "\(name)'s changes were rejected. Their page keeps the previous details and the owner has been told why."
+            await loadOwnerEvents()
+        } catch {
+            loadError = "Could not save this decision: \(error.pccUserFacingMessage)"
         }
     }
 
@@ -1827,6 +1878,9 @@ struct ChangeRequestReviewCard: View {
 
             if request.changeType == .editRequest {
                 ProposedChangesSummary(changes: request.proposedChanges, current: request.event)
+                if request.newImagePath != nil {
+                    PendingPhotoComparison(current: request.event?.primaryImage, proposed: request.pendingPhoto)
+                }
             } else {
                 Label("Approving this request archives the listing. It is not permanently deleted.", systemImage: "archivebox.fill")
                     .font(.subheadline.weight(.bold))
@@ -2083,6 +2137,7 @@ struct ProposedChangesSummary: View {
             "price_label",
             "audience",
             "short_description",
+            "long_description",
             "contact_name",
             "contact_email",
             "contact_phone"
@@ -2110,6 +2165,7 @@ struct ProposedChangesSummary: View {
         case "price_label": return event.priceLabel
         case "audience": return event.audience
         case "short_description": return event.shortDescription
+        case "long_description": return event.longDescription
         case "contact_name": return event.contactName
         case "contact_email": return event.contactEmail
         case "contact_phone": return event.contactPhone
@@ -2520,6 +2576,241 @@ private extension String {
         case "contact_email": return "Email"
         case "contact_phone": return "Phone"
         default: return replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+}
+
+
+// MARK: - t302 Support review of listing photos and organisation changes
+
+/// Current photo next to the replacement waiting in an edit request.
+struct PendingPhotoComparison: View {
+    let current: EventImage?
+    let proposed: EventImage?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Photo")
+                .font(.caption.weight(.black))
+                .foregroundStyle(PCCTheme.text)
+            HStack(alignment: .top, spacing: 10) {
+                photo(title: "Now (live)", image: current)
+                Image(systemName: "arrow.right")
+                    .font(.headline.weight(.black))
+                    .foregroundStyle(PCCTheme.text)
+                    .padding(.top, 40)
+                photo(title: "New (waiting)", image: proposed)
+            }
+        }
+        .padding(12)
+        .background(PCCTheme.leafGreen.opacity(0.07), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+        .accessibilityIdentifier("pendingPhotoComparison")
+    }
+
+    private func photo(title: String, image: EventImage?) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.caption2.weight(.black))
+                .foregroundStyle(PCCTheme.text)
+            ListingRemoteImageView(image: image, context: "support photo compare", contentMode: .fill) {
+                RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous)
+                    .fill(PCCTheme.cream.opacity(0.68))
+                    .overlay {
+                        Text(image == nil ? "No photo" : "Loading")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(PCCTheme.text)
+                    }
+            }
+            .frame(width: 120, height: 90)
+            .clipShape(RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+        }
+    }
+}
+
+struct OrgChangesReviewPanel: View {
+    let revisions: [OrgProfileRevision]
+    let updatingRevisionID: UUID?
+    let imageRequest: (String?) -> URLRequest?
+    let onApprove: (OrgProfileRevision) -> Void
+    let onReject: (OrgProfileRevision) -> Void
+
+    var body: some View {
+        SupportPanel(title: "Organisation Changes", icon: "building.2.crop.circle", count: revisions.count, itemIDs: revisions.map { "\($0.id)-\($0.updatedAt.timeIntervalSince1970)" }, seenSection: "org-changes", defaultExpanded: !revisions.isEmpty) {
+            if revisions.isEmpty {
+                Text("No organisation changes are waiting. Approved organisations' new names, descriptions and photos wait here before going live.")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(PCCTheme.text)
+            } else {
+                VStack(spacing: 12) {
+                    ForEach(revisions) { revision in
+                        OrgRevisionReviewCard(
+                            revision: revision,
+                            isUpdating: updatingRevisionID == revision.id,
+                            imageRequest: imageRequest,
+                            onApprove: { onApprove(revision) },
+                            onReject: { onReject(revision) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct OrgRevisionReviewCard: View {
+    let revision: OrgProfileRevision
+    let isUpdating: Bool
+    let imageRequest: (String?) -> URLRequest?
+    let onApprove: () -> Void
+    let onReject: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(revision.profile?.businessName ?? "Organisation")
+                        .font(.title3.weight(.black))
+                        .foregroundStyle(PCCTheme.ink)
+                    Text("Sent \(revision.updatedAt.formatted(date: .abbreviated, time: .shortened)). The live page still shows the \"Now\" details.")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PCCTheme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Text("Waiting")
+                    .font(.caption.weight(.black))
+                    .foregroundStyle(PCCTheme.pohutukawaOrange)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(PCCTheme.pohutukawaOrange.opacity(0.10), in: Capsule())
+            }
+
+            ForEach(revision.rows, id: \.key) { row in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.label)
+                        .font(.caption.weight(.black))
+                        .foregroundStyle(PCCTheme.text)
+                    if row.isImage {
+                        HStack(alignment: .top, spacing: 10) {
+                            OrgRevisionImage(title: "Now", request: imageRequest(row.beforeImagePath), hasImage: row.beforeImagePath != nil)
+                            Image(systemName: "arrow.right")
+                                .foregroundStyle(PCCTheme.text)
+                                .padding(.top, 34)
+                            OrgRevisionImage(title: "New", request: imageRequest(row.afterImagePath), hasImage: row.afterImagePath != nil)
+                        }
+                    } else {
+                        Text("Now: \(row.before)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PCCTheme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("New: \(row.after)")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(PCCTheme.leafGreen)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(spacing: 9) {
+                SupportStatusButton(title: "Approve", icon: "checkmark.seal.fill", color: PCCTheme.leafGreen, isUpdating: isUpdating, action: onApprove)
+                SupportStatusButton(title: "Reject", icon: "xmark.seal.fill", color: PCCTheme.pohutukawaRed, isUpdating: isUpdating, action: onReject)
+            }
+        }
+        .padding(14)
+        .background(PCCTheme.cream.opacity(0.58), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+        .accessibilityIdentifier("orgRevisionReviewCard")
+    }
+}
+
+struct OrgRevisionImage: View {
+    let title: String
+    let request: URLRequest?
+    let hasImage: Bool
+    @State private var image: UIImage?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption2.weight(.black))
+                .foregroundStyle(PCCTheme.text)
+            ZStack {
+                RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous)
+                    .fill(PCCTheme.cream.opacity(0.68))
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Text(hasImage ? "Loading" : "No photo")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(PCCTheme.text)
+                }
+            }
+            .frame(width: 120, height: 80)
+            .clipShape(RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+        }
+        .task(id: request?.url) {
+            guard let request else { image = nil; return }
+            if let (data, response) = try? await URLSession.shared.data(for: request),
+               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                image = UIImage(data: data)
+            }
+        }
+    }
+}
+
+struct OrgRevisionRejectSheet: View {
+    let revision: OrgProfileRevision
+    let onSubmit: (String) async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var note = ""
+    @State private var isSubmitting = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Reject organisation changes")
+                    .font(.title2.weight(.black))
+                    .foregroundStyle(PCCTheme.ink)
+                Text("\(revision.profile?.businessName ?? "This organisation") keeps its current public details. The owner is told your reason.")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(PCCTheme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Reason for the owner")
+                    .font(.caption.weight(.black))
+                    .foregroundStyle(PCCTheme.text)
+                TextEditor(text: $note)
+                    .frame(minHeight: 110)
+                    .scrollContentBackground(.hidden)
+                    .padding(10)
+                    .background(PCCTheme.cream.opacity(0.7), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+                Button {
+                    isSubmitting = true
+                    Task {
+                        await onSubmit(note.trimmingCharacters(in: .whitespacesAndNewlines))
+                        isSubmitting = false
+                        dismiss()
+                    }
+                } label: {
+                    Label(isSubmitting ? "Saving" : "Reject changes", systemImage: "xmark.seal.fill")
+                        .font(.headline.weight(.black))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(PCCTheme.pohutukawaRed)
+                .disabled(isSubmitting || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Spacer()
+            }
+            .padding(20)
+            .background(PCCScreenBackground())
+            .toolbar {
+                ToolbarItem(placement: .pccTopBarTrailing) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(isSubmitting)
+                }
+            }
         }
     }
 }

@@ -1029,7 +1029,7 @@ struct MyListingCard: View {
             ListingAnalyticsCompactView(event: listing)
 
             if let pendingRequest {
-                Label("\(pendingRequest.supportTitle) pending support review", systemImage: "clock.badge.exclamationmark")
+                Label("\(pendingRequest.supportTitle) waiting for Support review", systemImage: "clock.badge.exclamationmark")
                     .font(.caption.weight(.black))
                     .foregroundStyle(PCCTheme.pohutukawaOrange)
                     .padding(.horizontal, 10)
@@ -1203,6 +1203,10 @@ struct UserListingDetailSheet: View {
                     }
 
                     ListingAnalyticsDetailCard(event: listing)
+
+                    if let pendingRequest, pendingRequest.changeType == .editRequest {
+                        PendingEditOwnerCard(request: pendingRequest)
+                    }
 
                     VStack(alignment: .leading, spacing: 10) {
                         Label(pendingRequest == nil ? "Changes go back through review." : "Request already waiting for review.", systemImage: "lock.shield")
@@ -1849,14 +1853,19 @@ struct UserListingInfoRow: View {
 
 struct ListingEditRequestSheet: View {
     let listing: LocalEvent
-    let onSubmit: (ListingEditDraft, String?) async -> Void
+    let onSubmit: (ListingEditDraft, String?, ListingPhotoUpload?) async -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ListingEditDraft
     @State private var requesterNote = ""
     @State private var isSubmitting = false
+    // t302: an optional replacement photo; it stays private until Support approves the edit.
+    @State private var photoPickerItem: PhotosPickerItem?
+    @State private var newPhoto: ListingPhotoUpload?
+    @State private var newPhotoPreview: UIImage?
+    @State private var photoMessage: String?
 
-    init(listing: LocalEvent, onSubmit: @escaping (ListingEditDraft, String?) async -> Void) {
+    init(listing: LocalEvent, onSubmit: @escaping (ListingEditDraft, String?, ListingPhotoUpload?) async -> Void) {
         self.listing = listing
         self.onSubmit = onSubmit
         _draft = State(initialValue: ListingEditDraft(event: listing))
@@ -1952,9 +1961,7 @@ struct ListingEditRequestSheet: View {
                                 .background(PCCTheme.cream.opacity(0.7), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
                         }
 
-                        Label("To replace a listing photo, include the requested change in your note for Support.", systemImage: "photo.on.rectangle")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(PCCTheme.text)
+                        replacementPhotoSection
                     }
                     .padding(20)
                     .pccCardStyle()
@@ -1997,12 +2004,89 @@ struct ListingEditRequestSheet: View {
         }
     }
 
+    private var replacementPhotoSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Photo")
+                .font(.caption.weight(.black))
+                .foregroundStyle(PCCTheme.text)
+
+            HStack(spacing: 12) {
+                Group {
+                    if let newPhotoPreview {
+                        Image(uiImage: newPhotoPreview)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        ListingRemoteImageView(
+                            image: listing.primaryImage,
+                            context: "edit request current photo",
+                            contentMode: .fill
+                        ) {
+                            EventImagePlaceholderView()
+                        }
+                    }
+                }
+                .frame(width: 92, height: 70)
+                .clipShape(RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 6) {
+                    PhotosPicker(selection: $photoPickerItem, matching: .images) {
+                        Label(newPhoto == nil ? "Choose a new photo" : "Choose a different photo", systemImage: "photo.on.rectangle.angled")
+                            .font(.subheadline.weight(.black))
+                    }
+                    .tint(PCCTheme.leafGreen)
+                    .accessibilityIdentifier("editRequestPhotoPicker")
+
+                    if newPhoto != nil {
+                        Button("Keep the current photo") {
+                            newPhoto = nil
+                            newPhotoPreview = nil
+                            photoPickerItem = nil
+                        }
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(PCCTheme.text)
+                    }
+                }
+            }
+
+            Text(photoMessage ?? (newPhoto == nil
+                ? "Optional. A new photo is checked by Support with the rest of your edit."
+                : "New photo added. The current photo stays on the public listing until Support approves."))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(PCCTheme.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .pccOnChange(of: photoPickerItem) { _, item in
+            Task { await loadPickedPhoto(item) }
+        }
+    }
+
+    @MainActor
+    private func loadPickedPhoto(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: data),
+              let jpeg = image.jpegData(compressionQuality: 0.72) else {
+            photoMessage = "That photo couldn't be opened. Please try another."
+            return
+        }
+        photoMessage = nil
+        newPhotoPreview = image
+        newPhoto = ListingPhotoUpload(
+            id: UUID(),
+            data: jpeg,
+            width: Int(image.size.width.rounded()),
+            height: Int(image.size.height.rounded()),
+            mimeType: "image/jpeg"
+        )
+    }
+
     private func submit() {
         guard !isSubmitting else { return }
         isSubmitting = true
 
         Task {
-            await onSubmit(draft, requesterNote.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty)
+            await onSubmit(draft, requesterNote.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, newPhoto)
             await MainActor.run {
                 isSubmitting = false
             }
@@ -3496,5 +3580,102 @@ enum CreateListingPrefill {
     static func takePendingDate() -> Date? {
         defer { pendingDate = nil }
         return pendingDate
+    }
+}
+
+
+/// t302: what the owner sees while an edit waits. The public listing keeps showing the current version.
+struct PendingEditOwnerCard: View {
+    let request: EventChangeRequest
+
+    private var changedLabels: [String] {
+        let keys = ["title", "venue", "town", "category", "start_at", "price_label", "audience",
+                    "short_description", "long_description", "contact_name", "contact_email", "contact_phone"]
+        guard let event = request.event else { return [] }
+        return keys.compactMap { key in
+            guard let value = request.proposedChanges[key]?.displayText else { return nil }
+            let current: String?
+            switch key {
+            case "title": current = event.title
+            case "venue": current = event.venue
+            case "town": current = event.town.rawValue
+            case "category": current = event.category.rawValue
+            case "price_label": current = event.priceLabel
+            case "audience": current = event.audience
+            case "short_description": current = event.shortDescription
+            case "long_description": current = event.longDescription
+            case "contact_name": current = event.contactName ?? ""
+            case "contact_email": current = event.contactEmail ?? ""
+            case "contact_phone": current = event.contactPhone ?? ""
+            case "start_at":
+                if let date = ISO8601DateFormatter().date(from: value) {
+                    return abs(date.timeIntervalSince(event.startDate)) < 60 ? nil : Self.label(for: key)
+                }
+                current = nil
+            default: current = nil
+            }
+            if let current, current.trimmingCharacters(in: .whitespacesAndNewlines) == value.trimmingCharacters(in: .whitespacesAndNewlines) {
+                return nil
+            }
+            return Self.label(for: key)
+        }
+    }
+
+    private static func label(for key: String) -> String {
+        switch key {
+        case "title": return "Title"
+        case "venue": return "Venue"
+        case "town": return "Area"
+        case "category": return "Category"
+        case "start_at": return "Date and time"
+        case "price_label": return "Cost"
+        case "audience": return "Audience"
+        case "short_description": return "Short description"
+        case "long_description": return "Extra details"
+        case "contact_name": return "Contact name"
+        case "contact_email": return "Contact email"
+        case "contact_phone": return "Contact phone"
+        default: return key
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Edit waiting for Support review", systemImage: "clock.badge.exclamationmark")
+                .font(.headline.weight(.black))
+                .foregroundStyle(PCCTheme.pohutukawaOrange)
+                .accessibilityIdentifier("pendingEditOwnerCard")
+
+            Text("Your public listing still shows the current version. Support will check your changes, and you'll get a notification when they're approved or if anything needs fixing.")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(PCCTheme.text)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+
+            let labels = changedLabels + (request.newImagePath == nil ? [] : ["Photo"])
+            if !labels.isEmpty {
+                Text("Changes sent: " + labels.joined(separator: ", "))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(PCCTheme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let photo = request.pendingPhoto {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("New photo (not public yet)")
+                        .font(.caption.weight(.black))
+                        .foregroundStyle(PCCTheme.text)
+                    ListingRemoteImageView(image: photo, context: "pending edit photo", contentMode: .fill) {
+                        EventImagePlaceholderView()
+                    }
+                    .frame(height: 120)
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PCCTheme.pohutukawaOrange.opacity(0.08), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
     }
 }
