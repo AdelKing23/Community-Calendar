@@ -20,7 +20,7 @@ nonisolated struct BlockedHostsSyncService: BlockedHostsSyncing {
         self.urlSession = urlSession
     }
 
-    private struct Row: Codable {
+    nonisolated private struct Row: Codable, Sendable {
         let user_id: UUID
         let blocked_id: UUID
         let blocked_kind: String
@@ -107,13 +107,13 @@ nonisolated struct BlockedHostsSyncService: BlockedHostsSyncing {
         return text.contains("PGRST205") || text.contains("42P01")
     }
 
-    private static let encoder: JSONEncoder = {
+    private static var encoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         return encoder
-    }()
+    }
 
-    private static let decoder: JSONDecoder = {
+    private static var decoder: JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
@@ -126,5 +126,5 @@ nonisolated struct BlockedHostsSyncService: BlockedHostsSyncing {
             return Date()
         }
         return decoder
-    }()
+    }
 }

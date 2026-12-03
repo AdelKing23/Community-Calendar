@@ -25,7 +25,7 @@ nonisolated struct BlockedHost: Codable, Identifiable, Equatable, Hashable, Send
 
 @MainActor
 final class BlockedContentStore: ObservableObject {
-    static let shared = BlockedContentStore(defaults: .standard, sync: serverSyncEnabled ? BlockedHostsSyncService() : nil)
+    static let shared = BlockedContentStore(defaults: .standard, sync: serverSyncEnabled ? (BlockedHostsSyncService() as any BlockedHostsSyncing) : nil)
 
     /// Master switch for the account copy. Safe while the table is missing: any failure falls back to device-only.
     static let serverSyncEnabled = true
@@ -33,7 +33,7 @@ final class BlockedContentStore: ObservableObject {
     @Published private(set) var blocked: [BlockedHost] = []
 
     private let defaults: UserDefaults
-    private let sync: BlockedHostsSyncing?
+    private let sync: (any BlockedHostsSyncing)?
     private var syncSession: UserSession?
     private var serverUnavailable = false
     private static var storageKey: String { BlockedContentSnapshot.storageKey }
@@ -44,7 +44,7 @@ final class BlockedContentStore: ObservableObject {
         self.init(defaults: defaults, sync: nil)
     }
 
-    init(defaults: UserDefaults, sync: BlockedHostsSyncing?) {
+    init(defaults: UserDefaults, sync: (any BlockedHostsSyncing)?) {
         self.defaults = defaults
         self.sync = sync
         let loaded = Self.load(from: defaults)
@@ -123,7 +123,7 @@ final class BlockedContentStore: ObservableObject {
         return nil
     }
 
-    private func pushToServer(_ work: @escaping (BlockedHostsSyncing, UserSession) async throws -> Void) {
+    private func pushToServer(_ work: @escaping (any BlockedHostsSyncing, UserSession) async throws -> Void) {
         guard let sync, let session = syncSession, !serverUnavailable else { return }
         Task { [weak self] in
             do {
