@@ -731,7 +731,8 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
         let token = accessToken ?? ""
         let (data, response) = try await session.data(for: token.isEmpty ? request(url: url) : request(url: url, accessToken: token))
         try validate(response)
-        return await events(from: try decoder.decode([SupabaseEventRecord].self, from: data), accessToken: accessToken, logContext: "going ids")
+        let loaded = await events(from: try decoder.decode([SupabaseEventRecord].self, from: data), accessToken: accessToken, logContext: "going ids")
+        return BlockedContentSnapshot.shared.filter(loaded) // Build 24 (1.2)
     }
 
     func fetchPublishedEvents(businessProfileID profileID: UUID) async throws -> [LocalEvent] {
@@ -1347,7 +1348,9 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
 
         let (data, response) = try await session.data(for: request(url: url))
         try validate(response, data: data)
+        // Build 24 (1.2): blocked hosts drop out of the Hosts directory.
         return try decoder.decode([PublicBusinessProfileRecord].self, from: data)
+            .filter { !BlockedContentSnapshot.shared.contains($0.id) }
     }
 
     func fetchOwnPublicProfileDraft(profileID: UUID, accessToken: String) async throws -> PublicBusinessProfileRecord? {
@@ -1488,7 +1491,9 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
 
         let (data, response) = try await session.data(for: request(url: url, accessToken: accessToken))
         try validate(response, data: data)
+        // Build 24 (1.2): notices from a blocked host are hidden.
         return try decoder.decode([MemberNoticeRecord].self, from: data)
+            .filter { !BlockedContentSnapshot.shared.contains($0.businessProfileID) }
     }
 
     func fetchNoticeReads(accessToken: String) async throws -> [UUID] {
@@ -2067,7 +2072,9 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
             print("[Home] public images skipped \(error)")
             imageRecords = [:]
         }
-        return await events(from: records, imageRecordsByEventID: imageRecords, accessToken: nil, logContext: logContext)
+        let loaded = await events(from: records, imageRecordsByEventID: imageRecords, accessToken: nil, logContext: logContext)
+        // Build 24 (1.2): listings from hosts this person blocked never reach a public screen.
+        return BlockedContentSnapshot.shared.filter(loaded)
     }
 
     private func events(

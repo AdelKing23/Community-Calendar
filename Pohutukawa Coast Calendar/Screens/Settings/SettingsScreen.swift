@@ -239,6 +239,26 @@ struct SettingsScreen: View {
                             Text("Choose the background and card surface that feels easiest to read.")
                         }
 
+                        // Build 24 (Guideline 1.2): blocked hosts list, reachable signed in or out.
+                        SettingsActionSection(title: "Privacy and safety") {
+                            NavigationLink {
+                                BlockedHostsScreen()
+                            } label: {
+                                SettingsRow(
+                                    content: SettingsRowContent(
+                                        id: "blocked-hosts",
+                                        icon: "hand.raised",
+                                        title: "Blocked hosts",
+                                        subtitle: "See or unblock hosts you've blocked.",
+                                        detail: "Open",
+                                        style: .disclosure,
+                                        isEnabled: true
+                                    )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+
                         SettingsActionSection(title: "Contact Support") {
                             Button {
                                 showContactSupport = true

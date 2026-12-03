@@ -95,6 +95,9 @@ struct HostsScreen: View {
             .refreshable {
                 await loadHosts()
             }
+            .onReceive(NotificationCenter.default.publisher(for: BlockedContentSnapshot.didChangeNotification)) { _ in
+                Task { await loadHosts() } // Build 24 (1.2)
+            }
         }
         .pccDismissesKeyboardOnTap()
         .sheet(isPresented: $isShowingLocationFinder) {

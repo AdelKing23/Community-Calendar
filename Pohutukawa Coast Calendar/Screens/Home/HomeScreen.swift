@@ -140,6 +140,15 @@ struct HomeScreen: View {
                 await calendarStore.reload(scope: selectedLocationScope)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: BlockedContentSnapshot.didChangeNotification)) { _ in
+            // Build 24 (1.2): a block or unblock refreshes the board and calendar straight away.
+            Task {
+                await loadEvents()
+                if viewMode.wrappedValue == .calendar {
+                    await calendarStore.reload(scope: selectedLocationScope)
+                }
+            }
+        }
         .sheet(isPresented: $isShowingLocationFinder) {
             LocationFinderSheet(
                 selectedScope: selectedLocationScope,

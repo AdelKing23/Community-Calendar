@@ -181,6 +181,9 @@ struct WhatsOnScreen: View {
         .refreshable {
             await loadEvents()
         }
+        .onReceive(NotificationCenter.default.publisher(for: BlockedContentSnapshot.didChangeNotification)) { _ in
+            Task { await loadEvents() } // Build 24 (1.2)
+        }
         .sheet(isPresented: $isShowingLocationFinder) {
             LocationFinderSheet(
                 selectedScope: selectedLocationScope,

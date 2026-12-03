@@ -11,11 +11,21 @@ struct EventDetailScreen: View {
     @EnvironmentObject private var userSessionStore: UserSessionStore
     @Environment(\.dismiss) private var dismiss
     @State private var isShowingReportSheet = false
+    @State private var isConfirmingBlock = false
+    @ObservedObject private var blockedContentStore = BlockedContentStore.shared
     @State private var photoItem: PhotosPickerItem?
     @State private var localPreview: UIImage?
     @State private var photoMessage: String?
     @State private var showPhotoPicker = false
     @State private var showRemoveConfirm = false
+
+    /// Build 24 (1.2): who a block on this listing applies to. Never offered on your own listings.
+    private var blockTarget: (id: UUID, kind: BlockedHost.Kind, name: String)? {
+        guard let target = BlockedContentStore.blockTarget(for: event) else { return nil }
+        if let me = userSessionStore.session?.userID, event.submittedBy == me { return nil }
+        if canManageCalendarItem { return nil }
+        return target
+    }
 
     var body: some View {
         ZStack {
@@ -57,6 +67,12 @@ struct EventDetailScreen: View {
                         ReportListingPanel {
                             isShowingReportSheet = true
                         }
+                        // Build 24 (Guideline 1.2): block the host (or author) of this listing.
+                        if let target = blockTarget {
+                            BlockHostPanel(hostName: target.name, isOrganisation: target.kind == .organisation) {
+                                isConfirmingBlock = true
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -77,6 +93,26 @@ struct EventDetailScreen: View {
         .sheet(isPresented: $isShowingReportSheet) {
             ReportListingSheet(event: event, service: reportService)
                 .environmentObject(userSessionStore)
+        }
+        .confirmationDialog(
+            "Block \(blockTarget?.name ?? "this host")?",
+            isPresented: $isConfirmingBlock,
+            titleVisibility: .visible
+        ) {
+            Button("Block", role: .destructive) {
+                guard let target = blockTarget else { return }
+                blockedContentStore.block(id: target.id, kind: target.kind, displayName: target.name)
+                PCCFeedback.success("\(target.name) is blocked")
+                dismiss()
+            }
+            Button("Block and report this listing", role: .destructive) {
+                guard let target = blockTarget else { return }
+                blockedContentStore.block(id: target.id, kind: target.kind, displayName: target.name)
+                isShowingReportSheet = true
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You won't see their listings, polls, notices or host page in Coast Calendar on this device. They aren't told. You can unblock them any time in Settings, Blocked hosts.")
         }
         
         .alert("Remove this date?", isPresented: $showRemoveConfirm) {
@@ -808,7 +844,20 @@ struct OrganiserEventsScreen: View {
     @State private var actionMessage: String?
     @State private var ownedProfileID: UUID?
     @State private var unreadNoticeCount = 0
+    @State private var isConfirmingBlock = false
+    @Environment(\.dismiss) private var dismissOrganiser
     private let accountLookup = SupabaseEventService()
+
+    /// Build 24 (1.2): the organisation (or individual organiser) this page belongs to, unless it's your own.
+    private var organiserBlockTarget: (id: UUID, kind: BlockedHost.Kind)? {
+        let me = userSessionStore.session?.userID
+        if let profileID {
+            if let ownedProfileID, ownedProfileID == profileID { return nil }
+            return (profileID, .organisation)
+        }
+        if let organiserID, organiserID != me { return (organiserID, .person) }
+        return nil
+    }
 
     init(
         organiserID: UUID?,
@@ -901,6 +950,33 @@ struct OrganiserEventsScreen: View {
             .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
         }
         .navigationTitle(profile == nil ? "Organiser" : "Organisation")
+        .toolbar {
+            if organiserBlockTarget != nil {
+                ToolbarItem(placement: .pccTopBarTrailing) {
+                    Menu {
+                        Button(role: .destructive) {
+                            isConfirmingBlock = true
+                        } label: {
+                            Label(profile == nil ? "Block this person" : "Block this host", systemImage: "hand.raised.fill")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .accessibilityLabel("More options")
+                    }
+                }
+            }
+        }
+        .confirmationDialog("Block \(organiserName)?", isPresented: $isConfirmingBlock, titleVisibility: .visible) {
+            Button("Block", role: .destructive) {
+                guard let target = organiserBlockTarget else { return }
+                BlockedContentStore.shared.block(id: target.id, kind: target.kind, displayName: organiserName)
+                PCCFeedback.success("\(organiserName) is blocked")
+                dismissOrganiser()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You won't see their listings, polls, notices or host page in Coast Calendar on this device. They aren't told. You can unblock them any time in Settings, Blocked hosts.")
+        }
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await loadFollowState()
@@ -2122,6 +2198,40 @@ struct ReportListingPanel: View {
             .foregroundStyle(PCCTheme.pohutukawaRed)
             .background(PCCTheme.pohutukawaRed.opacity(0.10), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
             .accessibilityHint("Opens a private report form for Support review")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .pccCardStyle()
+    }
+}
+
+/// Build 24 (Guideline 1.2): block a host from the listing page.
+struct BlockHostPanel: View {
+    let hostName: String
+    let isOrganisation: Bool
+    let onBlock: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Don't want to see this host?")
+                .font(.headline.weight(.black))
+                .foregroundStyle(PCCTheme.ink)
+
+            Text("Blocking hides everything from \(hostName) in Coast Calendar on this device. You can unblock in Settings.")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(PCCTheme.text)
+                .lineSpacing(2)
+
+            Button(action: onBlock) {
+                Label(isOrganisation ? "Block this host" : "Block this person", systemImage: "hand.raised.fill")
+                    .font(.subheadline.weight(.black))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(PCCTheme.ink)
+            .background(PCCTheme.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+            .accessibilityHint("Asks you to confirm, then hides this host's content")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
