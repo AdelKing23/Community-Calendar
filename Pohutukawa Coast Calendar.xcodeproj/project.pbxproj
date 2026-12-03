@@ -333,7 +333,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "Pohutukawa Coast Calendar/Pohutukawa Coast Calendar.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 758M826LKY;
 				ENABLE_APP_SANDBOX = YES;
@@ -347,7 +347,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Coast Calendar uses your location to choose a useful starting area. You can change or save a favourite area anytime.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Coast Calendar uses your approximate location, only while the app is open, to start you in your nearest area. You can choose any area yourself instead.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = NO;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = NO;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -388,7 +388,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "Pohutukawa Coast Calendar/Pohutukawa Coast Calendar.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 758M826LKY;
 				ENABLE_APP_SANDBOX = YES;
@@ -402,7 +402,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Coast Calendar uses your location to choose a useful starting area. You can change or save a favourite area anytime.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Coast Calendar uses your approximate location, only while the app is open, to start you in your nearest area. You can choose any area yourself instead.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = NO;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = NO;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
