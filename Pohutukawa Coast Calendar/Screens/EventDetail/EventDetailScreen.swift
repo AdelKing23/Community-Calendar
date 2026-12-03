@@ -2229,8 +2229,8 @@ struct BlockHostPanel: View {
                     .padding(.vertical, 12)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(PCCTheme.ink)
-            .background(PCCTheme.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+            .foregroundStyle(PCCTheme.pohutukawaRed)
+            .background(PCCTheme.pohutukawaRed.opacity(0.10), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
             .accessibilityHint("Asks you to confirm, then hides this host's content")
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -11,7 +11,7 @@ struct BlockedHostsScreen: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Blocked hosts")
-                        .font(.system(size: 32, weight: .black, design: .serif))
+                        .font(.system(size: 34, weight: .black, design: .serif))
                         .foregroundStyle(PCCTheme.ink)
                         .accessibilityAddTraits(.isHeader)
 
@@ -24,8 +24,8 @@ struct BlockedHostsScreen: View {
                         Text("You haven't blocked anyone. You can block a host from any listing page or from the host's page.")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(PCCTheme.text)
-                            .padding(18)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(18)
                             .pccCardStyle()
                     } else {
                         ForEach(store.blocked.sorted { $0.blockedAt > $1.blockedAt }) { host in
@@ -55,14 +55,12 @@ struct BlockedHostsScreen: View {
                                 .foregroundStyle(PCCTheme.leafGreen)
                                 .accessibilityLabel("Unblock \(host.displayName)")
                             }
-                            .padding(16)
+                            .padding(18)
                             .pccCardStyle()
                         }
                     }
                 }
                 .padding(16)
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
             }
             .pccTabBarClearance()
         }

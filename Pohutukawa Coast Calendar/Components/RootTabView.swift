@@ -113,7 +113,7 @@ struct RootTabView: View {
         }
         .sheet(isPresented: $showWelcome, onDismiss: welcomeDismissed) {
             WelcomeOnceSheet { showWelcome = false }
-                .presentationDetents([.large])
+                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showBelongingOnboarding) {
             BelongingOnboardingSheet(
@@ -150,7 +150,7 @@ struct RootTabView: View {
                     showBelongingOnboarding = false
                 }
             )
-            .presentationDetents([.large])
+            .presentationDetents([.medium, .large])
             .presentationDragIndicator(.hidden)
             // Build 24: the explainer can't be swiped away before the iOS prompt; after it, Done closes the sheet.
             .interactiveDismissDisabled(locationPreferenceStore.needsSystemLocationPrompt || locationPreferenceStore.isLocating)
@@ -286,8 +286,6 @@ struct BelongingOnboardingSheet: View {
                         }
                     }
                     .padding(16)
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
                 }
             }
             .navigationTitle(showsExplainer ? "Location" : "Belonging")
@@ -314,27 +312,21 @@ struct BelongingOnboardingSheet: View {
                     .lineSpacing(3)
 
                 Text("Next, iPhone will ask for permission. Either answer is fine: if you choose Don't Allow, you can pick any area yourself.")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(PCCTheme.text)
-                    .lineSpacing(3)
+                    .lineSpacing(2)
             }
             .padding(18)
             .pccCardStyle()
 
-            Button(action: continueToSystemPrompt) {
-                HStack(spacing: 8) {
-                    if isLocating {
-                        ProgressView().tint(.white)
-                    }
-                    Text(isLocating ? "Finding your area" : "Continue")
-                        .font(.headline.weight(.black))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-                .foregroundStyle(.white)
-                .background(PCCTheme.leafGreen, in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
-            }
-            .buttonStyle(.plain)
+            // Same BelongingPromptButton, tint and copy as build 23's first button; only the title is now "Continue".
+            BelongingPromptButton(
+                title: isLocating ? "Finding your community" : "Continue",
+                message: "Only while the app is open.",
+                icon: isLocating ? "location.circle" : "location.fill",
+                tint: PCCTheme.leafGreen,
+                action: continueToSystemPrompt
+            )
             .disabled(isLocating)
             .accessibilityHint("Shows the iPhone location permission prompt")
         }
@@ -360,20 +352,22 @@ struct BelongingOnboardingSheet: View {
                     .foregroundStyle(PCCTheme.text)
                     .lineSpacing(3)
 
-                if isLocationDenied {
-                    Button(action: openSettings) {
-                        Label("Open iPhone Settings", systemImage: "gearshape")
-                            .font(.subheadline.weight(.black))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(PCCTheme.leafGreen)
-                    .accessibilityHint("Turn on location for Coast Calendar in Settings")
-                }
             }
             .padding(18)
             .pccCardStyle()
 
             VStack(spacing: 10) {
+                if isLocationDenied {
+                    BelongingPromptButton(
+                        title: "Open iPhone Settings",
+                        message: "Turn on location for Coast Calendar.",
+                        icon: "gearshape.fill",
+                        tint: PCCTheme.leafGreen,
+                        action: openSettings
+                    )
+                    .accessibilityHint("Opens Settings for Coast Calendar")
+                }
+
                 BelongingPromptButton(
                     title: "Choose an area",
                     message: "Pick a community, district or wider area.",
@@ -401,11 +395,12 @@ struct BelongingOnboardingSheet: View {
                 )
             }
 
+            // Same style and position as build 23's text button under the options.
             Button("Done", action: done)
-                .font(.headline.weight(.black))
-                .foregroundStyle(PCCTheme.ink)
+                .font(.subheadline.weight(.black))
+                .foregroundStyle(PCCTheme.text)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .padding(.top, 2)
         }
     }
 }
