@@ -345,8 +345,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Coast Calendar";
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar, and remove them again if you change your mind.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar.";
+				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Coast Calendar uses your approximate location, only while the app is open, to start you in your nearest area. You can choose any area yourself instead.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = NO;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = NO;
@@ -400,8 +401,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Coast Calendar";
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar, and remove them again if you change your mind.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar.";
+				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "Coast Calendar can add events you mark as Going to your device calendar.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Coast Calendar uses your approximate location, only while the app is open, to start you in your nearest area. You can choose any area yourself instead.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = NO;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = NO;
