@@ -172,11 +172,9 @@ struct RootTabView: View {
 
         let now = Date().timeIntervalSince1970
         let secondsSinceLastPrompt = now - lastBelongingPromptTime
-        let shouldRepeatForUnsignedUser = !userSessionStore.isSignedIn
-            && belongingPromptCount < 3
-            && secondsSinceLastPrompt > 60 * 60 * 24 * 21
-
-        if !hasSeenBelongingOnboarding || shouldRepeatForUnsignedUser {
+        // Build 24: shown once only (Isaac, 3 Dec 2026). No repeat for signed-out people.
+        _ = secondsSinceLastPrompt
+        if !hasSeenBelongingOnboarding {
             showBelongingOnboarding = true
             belongingPromptCount += 1
             lastBelongingPromptTime = now

@@ -2013,6 +2013,7 @@ enum SettingsDocument: String, CaseIterable, Identifiable {
                 "Don’t try to break, overload or get unauthorised access to the Service, or use it to harm other people.",
                 "4. Moderation",
                 "Support may decline, edit the status of or remove content, and may suspend or close accounts, that break these terms or put the community at risk. A suspended organisation can’t publish until the suspension is lifted. We don’t review everything that is posted.",
+                "We don’t tolerate objectionable content or abusive users. Report a listing from its page, or block a host you don’t want to see (Settings > Privacy and safety > Blocked hosts). Support aims to act on reports within 24 hours and may remove the content and suspend the account responsible.",
                 "5. Subscriptions",
                 "• Organisation plans are monthly subscriptions that renew automatically until you cancel.",
                 "• Payment is charged to your Apple ID. Cancel at least 24 hours before the period ends in your iPhone Settings > your name > Subscriptions.",
