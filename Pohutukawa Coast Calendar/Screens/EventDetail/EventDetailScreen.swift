@@ -2243,6 +2243,17 @@ struct ReportListingSheet: View {
     let event: LocalEvent
     let service: EventReportSubmitting
 
+    private var reportEmailURL: URL? {
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = "support@coastcalendar.nz"
+        components.queryItems = [
+            URLQueryItem(name: "subject", value: "Report: \(event.title)"),
+            URLQueryItem(name: "body", value: "Listing: \(event.title)\nReference: \(event.id.uuidString)\n\nWhat needs checking:\n")
+        ]
+        return components.url
+    }
+
     @EnvironmentObject private var userSessionStore: UserSessionStore
     @Environment(\.dismiss) private var dismiss
     @State private var category: EventReportCategory = .wrongOrOutdated
@@ -2294,6 +2305,18 @@ struct ReportListingSheet: View {
                             .buttonStyle(.plain)
                             .foregroundStyle(.white)
                             .background(PCCTheme.leafGreen, in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+
+                            // Build 24 (1.2): people who aren't signed in can still report, by email.
+                            if let reportEmailURL {
+                                Link(destination: reportEmailURL) {
+                                    Label("Or email Support about this listing", systemImage: "envelope.fill")
+                                        .font(.subheadline.weight(.black))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 12)
+                                }
+                                .foregroundStyle(PCCTheme.pohutukawaRed)
+                                .background(PCCTheme.pohutukawaRed.opacity(0.10), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+                            }
                         }
 
                         VStack(alignment: .leading, spacing: 14) {
