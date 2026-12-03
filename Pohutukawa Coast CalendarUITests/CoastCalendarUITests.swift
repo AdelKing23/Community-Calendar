@@ -158,7 +158,7 @@ final class CoastCalendarUITests: XCTestCase {
 
     // MARK: 3. Block from a listing, host page, and Unblock in Settings
 
-    func testBlockFromListing_ThenUnblockInSettings() {
+    func testBlockFromListing_ThenUnblockInSettings() throws {
         launch()
         dismissWelcomeIfShown()
         closeAreaSheetIfShown()
