@@ -77,7 +77,7 @@ final class BlockedContentStore: ObservableObject {
         persist()
         pushToServer { [weak self] sync, session in
             try await sync.remove([id], session: session)
-            await self?.clearPendingUnblock(id)
+            self?.clearPendingUnblock(id)
         }
     }
 

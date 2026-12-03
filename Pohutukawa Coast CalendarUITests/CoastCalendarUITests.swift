@@ -1,0 +1,299 @@
+import XCTest
+
+/// Build 24 automated tap-through of MAC_TEST_CHECKLIST.md. Signed-out only, Debug build only.
+/// Launches with -ccUITest (no analytics writes) and, for the first launch of a test, -ccUITestReset (clean settings).
+/// No account is used and nothing is submitted: reports are opened but never sent, blocks are device-only.
+/// Every step attaches a screenshot (kept in the .xcresult; export with `xcresulttool export attachments`).
+final class CoastCalendarUITests: XCTestCase {
+    var app: XCUIApplication!
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    var shotIndex = 0
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+        app = XCUIApplication()
+    }
+
+    // MARK: helpers
+
+    func launch(reset: Bool = true) {
+        app.launchArguments = ["-ccUITest"] + (reset ? ["-ccUITestReset"] : [])
+        app.launch()
+    }
+
+    func shot(_ name: String) {
+        shotIndex += 1
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = String(format: "%02d-%@", shotIndex, name)
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Any element whose label starts with / contains the text.
+    func any(_ text: String, contains: Bool = true) -> XCUIElement {
+        let format = contains ? "label CONTAINS %@" : "label BEGINSWITH %@"
+        return app.descendants(matching: .any).matching(NSPredicate(format: format, text)).firstMatch
+    }
+
+    func button(_ text: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+    }
+
+    @discardableResult
+    func waitFor(_ element: XCUIElement, _ seconds: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        XCTAssertTrue(element.waitForExistence(timeout: seconds), "Missing: \(element)", file: file, line: line)
+        return element
+    }
+
+    func dismissWelcomeIfShown() {
+        let getStarted = app.buttons["Get started"]
+        if getStarted.waitForExistence(timeout: 12) {
+            shot("welcome")
+            getStarted.tap()
+        }
+    }
+
+    /// Taps a system alert button (location / notifications) if one shows.
+    func answerSystemAlert(_ labels: [String]) -> Bool {
+        let alert = springboard.alerts.firstMatch
+        guard alert.waitForExistence(timeout: 10) else { return false }
+        shot("system-alert")
+        for label in labels where alert.buttons[label].exists {
+            alert.buttons[label].tap()
+            return true
+        }
+        return false
+    }
+
+    func tab(_ name: String) {
+        let tabButton = app.buttons[name].firstMatch
+        waitFor(tabButton).tap()
+    }
+
+    func closeAreaSheetIfShown() {
+        let done = app.buttons["Done"]
+        if done.waitForExistence(timeout: 3) { done.tap() }
+    }
+
+    // MARK: 1. Area sheet: single Continue, system prompt, choices after it
+
+    func testAreaSheet_ContinueThenAllow_ShowsChoicesAfterPrompt() {
+        app.resetAuthorizationStatus(for: .location)
+        launch()
+        dismissWelcomeIfShown()
+        waitFor(any("Find your area"))
+        shot("area-sheet-explainer")
+        XCTAssertTrue(button("Continue").exists, "Continue button")
+        XCTAssertFalse(button("Not now").exists, "No Not now button")
+        XCTAssertFalse(button("Use my location").exists, "No Use my location button")
+        XCTAssertFalse(button("Choose an area").exists, "Choices are hidden until after the iOS prompt")
+        XCTAssertFalse(button("Register your Organisation").exists)
+        button("Continue").tap()
+        XCTAssertTrue(answerSystemAlert(["Allow While Using App", "Allow Once"]), "iOS location prompt appeared")
+        // After the prompt: choices are offered and Done closes the sheet.
+        waitFor(button("Choose an area"), 20)
+        shot("area-sheet-after-allow")
+        XCTAssertTrue(button("Register your Organisation").exists)
+        XCTAssertTrue(button("Create a free account").exists, "signed-out shows Create account")
+        XCTAssertFalse(button("Open iPhone Settings").exists, "Settings link only when denied")
+        app.buttons["Done"].tap()
+        // Shown once: relaunch without reset must not show it again.
+        app.terminate()
+        launch(reset: false)
+        _ = app.buttons["Get started"].waitForExistence(timeout: 3)
+        XCTAssertFalse(any("Find your area").waitForExistence(timeout: 6), "Area sheet is shown once only")
+        shot("relaunch-no-area-sheet")
+    }
+
+    func testAreaSheet_ContinueThenDeny_ShowsOpenSettingsAndChoices() {
+        app.resetAuthorizationStatus(for: .location)
+        launch()
+        dismissWelcomeIfShown()
+        waitFor(any("Find your area"))
+        button("Continue").tap()
+        XCTAssertTrue(answerSystemAlert(["Don’t Allow", "Don't Allow"]), "iOS location prompt appeared")
+        waitFor(button("Open iPhone Settings"), 20)
+        shot("area-sheet-after-deny")
+        XCTAssertTrue(any("Choose your area").exists)
+        XCTAssertTrue(button("Choose an area").exists)
+        XCTAssertTrue(button("Register your Organisation").exists)
+        button("Open iPhone Settings").tap()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10), "Open iPhone Settings opens Settings")
+        shot("ios-settings-opened")
+        app.activate()
+        // What's On shows the denied row.
+        waitFor(app.buttons["Done"]).tap()
+        tab("What's On")
+        waitFor(any("Location is off"))
+        shot("whatson-location-off")
+    }
+
+    // MARK: 2. Notifications card
+
+    func testNotificationsCard_ContinueThenSettingsLinkWhenDenied() {
+        launch()
+        dismissWelcomeIfShown()
+        closeAreaSheetIfShown()
+        tab("Settings")
+        let row = any("Notifications")
+        waitFor(row)
+        row.tap()
+        waitFor(any("Notifications"))
+        shot("notifications-screen")
+        if button("Continue").waitForExistence(timeout: 5) {
+            XCTAssertFalse(button("Allow notifications").exists)
+            button("Continue").tap()
+            XCTAssertTrue(answerSystemAlert(["Don’t Allow", "Don't Allow"]), "iOS notification prompt appeared")
+            waitFor(button("Open iPhone Settings"))
+            shot("notifications-denied-open-settings")
+        } else {
+            // Already decided in an earlier run on this simulator; the denied state must offer Settings.
+            XCTAssertTrue(button("Open iPhone Settings").exists || any("Notifications are ready").exists,
+                          "Notification card shows a valid state")
+            shot("notifications-already-decided")
+        }
+    }
+
+    // MARK: 3. Block from a listing, host page, and Unblock in Settings
+
+    func testBlockFromListing_ThenUnblockInSettings() {
+        launch()
+        dismissWelcomeIfShown()
+        closeAreaSheetIfShown()
+        tab("What's On")
+        shot("whatson")
+        guard openFirstListing() else { throw XCTSkip("No public listing available to open (live data)") }
+        shot("listing-top")
+        let block = scrollTo(button("Block this"))
+        XCTAssertTrue(block.exists, "Block card on the listing page")
+        shot("listing-block-card")
+        block.tap()
+        waitFor(app.buttons["Block"].firstMatch)
+        shot("block-confirmation")
+        XCTAssertTrue(any("They aren’t told").exists || any("They aren't told").exists)
+        XCTAssertTrue(button("Cancel").exists)
+        app.buttons["Block"].firstMatch.tap()
+        // Back out to Settings > Blocked hosts
+        if !app.buttons["Settings"].exists { app.navigationBars.buttons.firstMatch.tap() }
+        tab("Settings")
+        let blocked = scrollTo(any("Blocked hosts"))
+        XCTAssertTrue(blocked.exists, "Settings > Privacy and safety > Blocked hosts")
+        shot("settings-privacy-and-safety")
+        blocked.tap()
+        waitFor(button("Unblock"))
+        shot("blocked-hosts-list")
+        button("Unblock").tap()
+        waitFor(any("You haven't blocked anyone").exists ? any("You haven't blocked anyone") : any("haven’t blocked anyone"))
+        shot("blocked-hosts-empty")
+    }
+
+    // MARK: 4. Report flow (signed out): opens, shows email option, never submitted
+
+    func testReportFlow_SignedOut_ShowsEmailOption() throws {
+        launch()
+        dismissWelcomeIfShown()
+        closeAreaSheetIfShown()
+        tab("What's On")
+        guard openFirstListing() else { throw XCTSkip("No public listing available to open (live data)") }
+        let report = scrollTo(button("Report this listing"))
+        XCTAssertTrue(report.exists, "Report card")
+        report.tap()
+        waitFor(any("Sign in to send a private report"))
+        shot("report-sheet-signed-out")
+        XCTAssertTrue(any("Or email Support about this listing").exists, "Signed-out email option")
+    }
+
+    // MARK: 5. Legal text
+
+    func testTermsAndPrivacy_ShowNewWording() {
+        launch()
+        dismissWelcomeIfShown()
+        closeAreaSheetIfShown()
+        tab("Settings")
+        let terms = scrollTo(any("Terms of Use"))
+        waitFor(terms).tap()
+        waitFor(any("Last updated 3 December 2026"))
+        let fortyEight = scrollTo(any("within 48 hours"), maxSwipes: 12)
+        shot("terms")
+        XCTAssertTrue(fortyEight.exists, "Terms say reports are acted on within 48 hours")
+        XCTAssertTrue(any("don’t tolerate objectionable content").exists || any("don't tolerate objectionable content").exists)
+        XCTAssertFalse(any("within 24 hours").exists)
+        closeTopSheet()
+        let privacy = scrollTo(any("Privacy Policy"))
+        privacy.tap()
+        waitFor(any("Last updated 3 December 2026"))
+        let location = scrollTo(any("approximate location"), maxSwipes: 12)
+        shot("privacy")
+        XCTAssertTrue(location.exists, "Privacy policy describes the approximate location lookup")
+        XCTAssertFalse(any("A person on our team checks").exists, "Old 30-day deletion wording is gone")
+    }
+
+    // MARK: 6. Layout in landscape (reported, no portrait lock)
+
+    func testLandscape_KeyScreensStayInsideTheScreen() {
+        launch()
+        dismissWelcomeIfShown()
+        closeAreaSheetIfShown()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        sleep(1)
+        let window = app.windows.firstMatch.frame
+        for name in ["Home", "What's On", "Hosts", "Settings"] {
+            tab(name)
+            sleep(2)
+            shot("landscape-\(name.replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "'", with: ""))")
+            XCTAssertTrue(app.buttons[name].firstMatch.isHittable, "\(name) tab bar reachable in landscape")
+            let tabFrame = app.buttons[name].firstMatch.frame
+            XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(tabFrame), "\(name) tab inside the window in landscape")
+        }
+        tab("Settings")
+        let blocked = scrollTo(any("Blocked hosts"))
+        if blocked.exists {
+            blocked.tap()
+            shot("landscape-blocked-hosts")
+        }
+    }
+
+    // MARK: navigation helpers
+
+    func openFirstListing() -> Bool {
+        // A listing card is a tappable element that contains a date/title; try cards in What's On, then Home.
+        for tabName in ["What's On", "Home"] {
+            tab(tabName)
+            sleep(3)
+            let candidates = app.scrollViews.firstMatch.descendants(matching: .button)
+                .matching(NSPredicate(format: "label.length > 25 AND NOT (label BEGINSWITH 'Continue') AND NOT (label CONTAINS 'Location') AND NOT (label CONTAINS 'Notification')"))
+            let count = min(candidates.count, 8)
+            for i in 0..<count {
+                let card = candidates.element(boundBy: i)
+                guard card.exists, card.isHittable else { continue }
+                card.tap()
+                if scrollTo(button("Report this listing"), maxSwipes: 8).exists { return true }
+                // Not a listing: go back and try the next one.
+                if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap() }
+                else { closeTopSheet() }
+            }
+        }
+        return false
+    }
+
+    @discardableResult
+    func scrollTo(_ element: XCUIElement, maxSwipes: Int = 8) -> XCUIElement {
+        var swipes = 0
+        while !(element.exists && element.isHittable) && swipes < maxSwipes {
+            app.swipeUp()
+            swipes += 1
+        }
+        return element
+    }
+
+    func closeTopSheet() {
+        for name in ["Done", "Close", "Cancel"] where app.buttons[name].firstMatch.exists {
+            app.buttons[name].firstMatch.tap()
+            return
+        }
+        app.swipeDown()
+    }
+}

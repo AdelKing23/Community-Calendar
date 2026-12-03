@@ -999,6 +999,7 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
     }
 
     func recordEventAnalytics(eventID: UUID, eventType: String, source: String?, locationScopeID: String?, accessToken: String?) async throws {
+        if CCUITestMode.isActive { return } // UI tests never write analytics
         guard let url = rpcURL(functionName: "record_event_analytics") else {
             throw SupabaseServiceError.notConfigured
         }
@@ -1022,6 +1023,7 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
     }
 
     func recordAppOpenAndFetchWeeklyViews(installationID: String) async throws -> Int {
+        if CCUITestMode.isActive { return 0 } // UI tests never write analytics
         guard let url = rpcURL(functionName: "record_app_open") else {
             throw SupabaseServiceError.notConfigured
         }

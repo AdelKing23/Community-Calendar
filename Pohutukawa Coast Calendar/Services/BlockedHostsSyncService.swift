@@ -15,9 +15,15 @@ nonisolated protocol BlockedHostsSyncing: Sendable {
 
 nonisolated struct BlockedHostsSyncService: BlockedHostsSyncing {
     private let urlSession: URLSession
+    // Read once on the main actor (SupabaseConfiguration is main-actor by default) so requests can run off it.
+    private let restURL: URL?
+    private let publishableKey: String
 
+    @MainActor
     init(urlSession: URLSession = .shared) {
         self.urlSession = urlSession
+        self.restURL = SupabaseConfiguration.restURL
+        self.publishableKey = SupabaseConfiguration.publishableKey
     }
 
     nonisolated private struct Row: Codable, Sendable {
@@ -29,7 +35,7 @@ nonisolated struct BlockedHostsSyncService: BlockedHostsSyncing {
     }
 
     private var tableURL: URL? {
-        SupabaseConfiguration.restURL?.appendingPathComponent("user_blocked_hosts")
+        restURL?.appendingPathComponent("user_blocked_hosts")
     }
 
     func fetch(session: UserSession) async throws -> [BlockedHost] {
@@ -87,7 +93,7 @@ nonisolated struct BlockedHostsSyncService: BlockedHostsSyncing {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 15
-        request.setValue(SupabaseConfiguration.publishableKey, forHTTPHeaderField: "apikey")
+        request.setValue(publishableKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
         return request
     }

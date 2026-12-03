@@ -18,6 +18,10 @@ struct PohutukawaCoastCalendarApp: App {
     @StateObject private var locationPreferenceStore = UserLocationPreferenceStore()
     @StateObject private var appOpenAnalyticsStore = AppOpenAnalyticsStore()
 
+    init() {
+        CCUITestMode.resetIfRequested() // no-op unless a Debug UI test launched with -ccUITestReset
+    }
+
     var body: some Scene {
         WindowGroup {
             AppLaunchSplash {
