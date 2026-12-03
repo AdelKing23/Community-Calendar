@@ -1843,9 +1843,25 @@ struct NotificationPermissionCard: View {
                 .foregroundStyle(PCCTheme.text)
                 .lineSpacing(3)
 
+            // Build 24 (5.1.1(iv)): neutral "Continue" (always leads to the iOS prompt); when notifications are off,
+            // the same button style opens iPhone Settings.
             if status == .notDetermined {
                 Button(action: requestAccess) {
-                    Label("Allow notifications", systemImage: "bell.badge")
+                    Label("Continue", systemImage: "bell.badge")
+                        .font(.subheadline.weight(.black))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white)
+                .background(PCCTheme.leafGreen, in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+                .accessibilityHint("Shows the iPhone notification permission prompt")
+            } else if status == .denied {
+                Button {
+                    guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                    UIApplication.shared.open(url)
+                } label: {
+                    Label("Open iPhone Settings", systemImage: "gearshape.fill")
                         .font(.subheadline.weight(.black))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -1879,7 +1895,7 @@ struct NotificationPermissionCard: View {
         case .denied:
             return "Turn notifications on in iPhone Settings if you want Going reminders."
         case .notDetermined:
-            return "The app will ask iOS for permission before scheduling your first reminder."
+            return "Going reminders need notifications. Tap Continue and iPhone will ask for permission. Either answer is fine."
         @unknown default:
             return "Open iPhone Settings if reminders do not appear."
         }
