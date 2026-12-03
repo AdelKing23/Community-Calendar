@@ -1982,7 +1982,7 @@ enum SettingsDocument: String, CaseIterable, Identifiable {
         switch self {
         case .terms:
             return [
-                "Last updated 19 November 2026.",
+                "Last updated 3 December 2026.",
                 "Coast Calendar is a local community calendar and organisation directory for New Zealand, run by Atlas Digital. By using the Coast Calendar app or the website at coastcalendar.nz (“the Service”) you agree to these terms.",
                 "1. What the Service is",
                 "Anyone can browse listings and follow organisations. Organisations approved by Support and holding an active subscription can publish listings, polls and notices. Listings come from the community. We don’t create them or check every detail, so please confirm with the organiser before you go.",
@@ -2009,7 +2009,7 @@ enum SettingsDocument: String, CaseIterable, Identifiable {
                 "We work hard to keep the Service accurate and running, but we can’t promise it will always be available or error-free, or that every listing is correct.",
                 "Nothing in these terms removes your rights under the Consumer Guarantees Act 1993, the Fair Trading Act 1986 or other New Zealand law that can’t be excluded. If you use the Service for business purposes, such as running an organisation page, you agree the Consumer Guarantees Act does not apply, as the law allows. Otherwise, to the extent the law allows, we are not liable for indirect loss, and our total liability to you is limited to what you paid us in the 12 months before the claim.",
                 "7. Deleting your account",
-                "You can request deletion in Settings or by emailing support@coastcalendar.nz. What we delete and what we have to keep (such as tax records and an organisation’s business name) is explained in the Privacy Policy.",
+                "You can delete your account yourself in Settings > Account > Delete account, or email support@coastcalendar.nz. What we delete and what we have to keep (such as tax records and an organisation’s business name) is explained in the Privacy Policy.",
                 "8. Changes",
                 "If we change these terms, we will update the date at the top. If a change is significant, we will let you know in the app before it applies.",
                 "9. New Zealand law",
@@ -2020,7 +2020,7 @@ enum SettingsDocument: String, CaseIterable, Identifiable {
             ]
         case .privacy:
             return [
-                "Last updated 19 November 2026.",
+                "Last updated 3 December 2026.",
                 "Coast Calendar is run by Atlas Digital in New Zealand. This policy explains what information the Coast Calendar app and the website at coastcalendar.nz (“the Service”) collect, why, and what you can do about it. It is written to meet the New Zealand Privacy Act 2020.",
                 "1. Who to contact",
                 "Atlas Digital is responsible for your information. Our privacy officer can be reached at support@coastcalendar.nz.",
@@ -2035,7 +2035,7 @@ enum SettingsDocument: String, CaseIterable, Identifiable {
                 "• messages you send to Support and reports you make about listings",
                 "• your subscription status and purchase reference numbers",
                 "• simple usage counts, such as listing views and saves, used to run app features and show organisations how their listings are doing",
-                "If you let the app use your location, it is used once to suggest your nearest area. It is not stored and is not used to track you.",
+                "If you let the app use your location, your approximate location (to about 1 km) is sent to our server once to find your nearest area. It is not stored with your account and is not used to track you. You can choose an area yourself instead.",
                 "3. How we use it",
                 "Only to run the Service: to sign you in, show and manage listings, send the notifications you ask for, provide your organisation’s plan, answer Support messages and keep the Service safe. We do not show ads, sell your information or track you across other apps or websites.",
                 "4. What is public",
@@ -2056,7 +2056,7 @@ enum SettingsDocument: String, CaseIterable, Identifiable {
                 "• a short record that we completed your request is kept, with no account linked to it",
                 "Our hosting provider may keep encrypted backups for a limited time before they are overwritten.",
                 "8. Deleting your account",
-                "Request deletion in Settings, or email support@coastcalendar.nz. A person on our team checks and completes each request. We aim to finish within 30 days, and usually much sooner. Deleting your account does not cancel an Apple subscription. Cancel that yourself in your iPhone Settings > your name > Subscriptions.",
+                "Delete your account yourself in Settings > Account > Delete account. It happens straight away and you are signed out. If the automatic step can’t finish (for example, no connection to our server), your request goes to Support, who complete it within 30 days and confirm by email. You can also email support@coastcalendar.nz. Deleting your account does not cancel an Apple subscription. Cancel that yourself in your iPhone Settings > your name > Subscriptions.",
                 "9. Your rights",
                 "You can ask for a copy of your information or ask us to correct it. Email support@coastcalendar.nz from your account email address. We will reply within 20 working days and can give you your information as a file. If you are unhappy with how we handle your information, you can complain to the Privacy Commissioner at privacy.org.nz.",
                 "10. Children",
