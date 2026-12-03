@@ -581,17 +581,23 @@ struct LocationFinderSheet: View {
                         }
 
                         Button {
-                            locationPreferenceStore.requestCurrentLocation()
+                            // Build 24 (5.1.1(iv)): a person-initiated action. If location was declined, iOS won't ask
+                            // again, so this opens iPhone Settings instead of doing nothing.
+                            if locationPreferenceStore.isLocationDenied {
+                                locationPreferenceStore.openLocationSettings()
+                            } else {
+                                locationPreferenceStore.requestCurrentLocation()
+                            }
                         } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: locationPreferenceStore.isLocating ? "location.circle" : "location.fill")
+                                Image(systemName: locationPreferenceStore.isLocating ? "location.circle" : (locationPreferenceStore.isLocationDenied ? "gearshape" : "location.fill"))
                                     .font(.headline.weight(.black))
 
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(locationPreferenceStore.isLocating ? "Finding your community" : "Find where you belong")
+                                    Text(locationPreferenceStore.isLocating ? "Finding your community" : (locationPreferenceStore.isLocationDenied ? "Location is off" : "Find where you belong"))
                                         .font(.headline.weight(.black))
 
-                                    Text("Uses location only while the app is open.")
+                                    Text(locationPreferenceStore.isLocationDenied ? "Open iPhone Settings to turn it on, or choose an area below." : "Uses location only while the app is open.")
                                         .font(.caption.weight(.semibold))
                                         .opacity(0.78)
                                 }

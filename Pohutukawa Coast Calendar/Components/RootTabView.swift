@@ -120,9 +120,15 @@ struct RootTabView: View {
                 isSignedIn: userSessionStore.isSignedIn,
                 locationMessage: locationPreferenceStore.locationMessage,
                 isLocating: locationPreferenceStore.isLocating,
-                useLocation: {
+                needsSystemPrompt: locationPreferenceStore.needsSystemLocationPrompt,
+                isLocationDenied: locationPreferenceStore.isLocationDenied,
+                continueToSystemPrompt: {
+                    // Build 24 (5.1.1(iv)): the explainer's only button always goes straight to the iOS prompt.
                     markBelongingPromptSeen()
                     locationPreferenceStore.requestCurrentLocation()
+                },
+                openSettings: {
+                    locationPreferenceStore.openLocationSettings()
                 },
                 chooseArea: {
                     markBelongingPromptSeen()
@@ -139,17 +145,15 @@ struct RootTabView: View {
                     showMembershipApplication = true
                     showBelongingOnboarding = false
                 },
-                skip: {
+                done: {
                     markBelongingPromptSeen()
                     showBelongingOnboarding = false
                 }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .pccOnChange(of: locationPreferenceStore.locationMessage) { _, message in
-                guard let message, message.hasPrefix("We’ll start with") else { return }
-                showBelongingOnboarding = false
-            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.hidden)
+            // Build 24: the explainer can't be swiped away before the iOS prompt; after it, Done closes the sheet.
+            .interactiveDismissDisabled(locationPreferenceStore.needsSystemLocationPrompt || locationPreferenceStore.isLocating)
         }
         .sheet(isPresented: $showAccountAccess) {
             AccountAccessSheet()
@@ -247,15 +251,26 @@ struct RootTabView: View {
     }
 }
 
+/// Build 24 (Guideline 5.1.1(iv)).
+/// Step 1, only while iOS has not asked yet: one explainer with a single neutral "Continue" button that always
+/// opens the iOS location prompt. There is no "Not now" and no other way out of this step, so the person
+/// always reaches Apple's prompt, where they can Allow or Don't Allow.
+/// Step 2, after the prompt (or when iOS already has an answer): the result, a Settings link if location is off,
+/// and the same options as before (choose an area, create an account, register an organisation, Done).
 struct BelongingOnboardingSheet: View {
     let isSignedIn: Bool
     let locationMessage: String?
     let isLocating: Bool
-    let useLocation: () -> Void
+    let needsSystemPrompt: Bool
+    let isLocationDenied: Bool
+    let continueToSystemPrompt: () -> Void
+    let openSettings: () -> Void
     let chooseArea: () -> Void
     let createAccount: () -> Void
     let applyForMembership: () -> Void
-    let skip: () -> Void
+    let done: () -> Void
+
+    private var showsExplainer: Bool { needsSystemPrompt || isLocating }
 
     var body: some View {
         NavigationStack {
@@ -264,80 +279,133 @@ struct BelongingOnboardingSheet: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 16) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Image(systemName: "location.circle.fill")
-                                .font(.system(size: 42, weight: .black))
-                                .foregroundStyle(PCCTheme.pohutukawaOrange)
-
-                            Text("Find your area")
-                                .font(.system(size: 34, weight: .black, design: .serif))
-                                .foregroundStyle(PCCTheme.ink)
-
-                            Text("Belonging helps Coast Calendar show nearby listings, notices and hosts first. You can keep browsing without signing in.")
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(PCCTheme.text)
-                                .lineSpacing(3)
+                        if showsExplainer {
+                            explainer
+                        } else {
+                            afterPrompt
                         }
-                        .padding(18)
-                        .pccCardStyle()
-
-                        VStack(spacing: 10) {
-                            BelongingPromptButton(
-                                title: isLocating ? "Finding your community" : "Use my location",
-                                message: "Only while the app is open.",
-                                icon: isLocating ? "location.circle" : "location.fill",
-                                tint: PCCTheme.leafGreen,
-                                action: useLocation
-                            )
-                            .disabled(isLocating)
-
-                            BelongingPromptButton(
-                                title: "Choose an area",
-                                message: "Pick a community, district or wider area.",
-                                icon: "map.fill",
-                                tint: PCCTheme.pohutukawaOrange,
-                                action: chooseArea
-                            )
-
-                            if !isSignedIn {
-                                BelongingPromptButton(
-                                    title: "Create a free account",
-                                    message: "Save events, follow hosts and tune your feed.",
-                                    icon: "person.crop.circle.badge.plus",
-                                    tint: PCCTheme.leafGreen,
-                                    action: createAccount
-                                )
-                            }
-
-                            BelongingPromptButton(
-                                title: "Register your Organisation",
-                                message: "For schools, clubs, groups and businesses who want a public Organisation page.",
-                                icon: "checkmark.seal.fill",
-                                tint: PCCTheme.ink,
-                                action: applyForMembership
-                            )
-                        }
-
-                        if let locationMessage {
-                            Text(locationMessage)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(PCCTheme.text)
-                                .lineSpacing(2)
-                        }
-
-                        Button("Not now") {
-                            skip()
-                        }
-                        .font(.subheadline.weight(.black))
-                        .foregroundStyle(PCCTheme.text)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 2)
                     }
                     .padding(16)
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .navigationTitle("Belonging")
+            .navigationTitle(showsExplainer ? "Location" : "Belonging")
             .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private var explainer: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: "location.circle.fill")
+                    .font(.system(size: 42, weight: .black))
+                    .foregroundStyle(PCCTheme.pohutukawaOrange)
+                    .accessibilityHidden(true)
+
+                Text("Find your area")
+                    .font(.system(size: 34, weight: .black, design: .serif))
+                    .foregroundStyle(PCCTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+
+                Text("Coast Calendar can use your approximate location, only while the app is open, to start you in the nearest area so local listings, notices and hosts show first.")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(PCCTheme.text)
+                    .lineSpacing(3)
+
+                Text("Next, iPhone will ask for permission. Either answer is fine: if you choose Don't Allow, you can pick any area yourself.")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(PCCTheme.text)
+                    .lineSpacing(3)
+            }
+            .padding(18)
+            .pccCardStyle()
+
+            Button(action: continueToSystemPrompt) {
+                HStack(spacing: 8) {
+                    if isLocating {
+                        ProgressView().tint(.white)
+                    }
+                    Text(isLocating ? "Finding your area" : "Continue")
+                        .font(.headline.weight(.black))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 15)
+                .foregroundStyle(.white)
+                .background(PCCTheme.leafGreen, in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(isLocating)
+            .accessibilityHint("Shows the iPhone location permission prompt")
+        }
+    }
+
+    private var afterPrompt: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: isLocationDenied ? "map.fill" : "checkmark.circle.fill")
+                    .font(.system(size: 42, weight: .black))
+                    .foregroundStyle(isLocationDenied ? PCCTheme.pohutukawaOrange : PCCTheme.leafGreen)
+                    .accessibilityHidden(true)
+
+                Text(isLocationDenied ? "Choose your area" : "You're all set")
+                    .font(.system(size: 34, weight: .black, design: .serif))
+                    .foregroundStyle(PCCTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+
+                Text(locationMessage ?? (isLocationDenied
+                    ? "Location is off for Coast Calendar. Pick a community, district or wider area instead. You can keep browsing without signing in."
+                    : "Belonging helps Coast Calendar show nearby listings, notices and hosts first. You can keep browsing without signing in."))
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(PCCTheme.text)
+                    .lineSpacing(3)
+
+                if isLocationDenied {
+                    Button(action: openSettings) {
+                        Label("Open iPhone Settings", systemImage: "gearshape")
+                            .font(.subheadline.weight(.black))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(PCCTheme.leafGreen)
+                    .accessibilityHint("Turn on location for Coast Calendar in Settings")
+                }
+            }
+            .padding(18)
+            .pccCardStyle()
+
+            VStack(spacing: 10) {
+                BelongingPromptButton(
+                    title: "Choose an area",
+                    message: "Pick a community, district or wider area.",
+                    icon: "map.fill",
+                    tint: PCCTheme.pohutukawaOrange,
+                    action: chooseArea
+                )
+
+                if !isSignedIn {
+                    BelongingPromptButton(
+                        title: "Create a free account",
+                        message: "Save events, follow hosts and tune your feed.",
+                        icon: "person.crop.circle.badge.plus",
+                        tint: PCCTheme.leafGreen,
+                        action: createAccount
+                    )
+                }
+
+                BelongingPromptButton(
+                    title: "Register your Organisation",
+                    message: "For schools, clubs, groups and businesses who want a public Organisation page.",
+                    icon: "checkmark.seal.fill",
+                    tint: PCCTheme.ink,
+                    action: applyForMembership
+                )
+            }
+
+            Button("Done", action: done)
+                .font(.headline.weight(.black))
+                .foregroundStyle(PCCTheme.ink)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
         }
     }
 }

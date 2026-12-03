@@ -86,6 +86,24 @@ final class UserLocationPreferenceStore: NSObject, ObservableObject, CLLocationM
         defaults.bool(forKey: Keys.hasAskedLocation)
     }
 
+    /// Build 24 (Guideline 5.1.1(iv)): true while iOS has not yet shown its own location prompt,
+    /// so the one-screen explainer (single Continue button) knows whether to show.
+    var needsSystemLocationPrompt: Bool {
+        authorizationStatus == .notDetermined
+    }
+
+    /// Build 24: location was declined (or is restricted). The app keeps working with a chosen area;
+    /// screens offer a link to iPhone Settings instead of asking again.
+    var isLocationDenied: Bool {
+        authorizationStatus == .denied || authorizationStatus == .restricted
+    }
+
+    /// Build 24: opens this app's page in iPhone Settings so a person can turn location on later.
+    func openLocationSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+
     func prepareDefaultLocationIfNeeded() {
         applyDefaultScope(reason: nil)
     }
@@ -102,7 +120,7 @@ final class UserLocationPreferenceStore: NSObject, ObservableObject, CLLocationM
             isLocating = true
             manager.requestLocation()
         case .denied, .restricted:
-            applyDefaultScope(reason: "Location is off. Choose an area from the list to set where you belong.")
+            applyDefaultScope(reason: "Location is off for Coast Calendar. Choose an area from the list, or turn location on in iPhone Settings.")
         @unknown default:
             applyDefaultScope(reason: nil)
         }
@@ -130,7 +148,7 @@ final class UserLocationPreferenceStore: NSObject, ObservableObject, CLLocationM
             manager.requestLocation()
         case .denied, .restricted:
             isLocating = false
-            applyDefaultScope(reason: "No worries. Choose an area from the list to set where you belong.")
+            applyDefaultScope(reason: "No problem. Choose an area from the list. You can turn location on later in iPhone Settings.")
         case .notDetermined:
             break
         @unknown default:
