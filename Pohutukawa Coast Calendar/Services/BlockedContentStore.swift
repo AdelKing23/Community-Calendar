@@ -2,12 +2,14 @@ import Combine
 import Foundation
 
 /// Build 24 (Guideline 1.2 - User-Generated Content): lets a person block an organisation (host) or an individual
-/// listing author. Blocked hosts' listings, polls, notices and directory cards are hidden for that person on this
-/// device straight away. Works signed in or out; nothing is sent to the host.
+/// listing author. Blocked hosts' listings, polls, notices and directory cards are hidden for that person straight
+/// away. Works signed in or out; nothing is sent to the host.
 ///
-/// Storage: on-device (UserDefaults, small JSON list). An optional server copy (table `user_blocked_hosts`,
-/// see supabase/migrations/20261203_b24_user_blocked_hosts.sql) is prepared but NOT live; `serverSyncEnabled`
-/// stays false until Isaac approves and applies that migration, so this build never calls a missing endpoint.
+/// Storage: always on-device (UserDefaults, small JSON list), so blocking works offline and signed out.
+/// When signed in, the list is also kept in the account (table `user_blocked_hosts`, see
+/// supabase/migrations/20261203120000_b24_user_blocked_hosts.sql): on sign-in the device and account lists are merged,
+/// and each block/unblock is sent to the server. If the table isn't there yet (migration not applied), the request
+/// fails or returns 404, and the app quietly stays device-only for the rest of the launch. It never blocks the UI.
 nonisolated struct BlockedHost: Codable, Identifiable, Equatable, Hashable, Sendable {
     enum Kind: String, Codable, Sendable {
         case organisation
@@ -23,18 +25,28 @@ nonisolated struct BlockedHost: Codable, Identifiable, Equatable, Hashable, Send
 
 @MainActor
 final class BlockedContentStore: ObservableObject {
-    static let shared = BlockedContentStore()
+    static let shared = BlockedContentStore(defaults: .standard, sync: serverSyncEnabled ? BlockedHostsSyncService() : nil)
 
-    /// Off until the server table exists (migration file only in build 24).
-    static let serverSyncEnabled = false
+    /// Master switch for the account copy. Safe while the table is missing: any failure falls back to device-only.
+    static let serverSyncEnabled = true
 
     @Published private(set) var blocked: [BlockedHost] = []
 
     private let defaults: UserDefaults
+    private let sync: BlockedHostsSyncing?
+    private var syncSession: UserSession?
+    private var serverUnavailable = false
     private static var storageKey: String { BlockedContentSnapshot.storageKey }
+    private static let pendingUnblocksKey = "communityCalendar.blockedHosts.pendingUnblocks.v1"
 
-    init(defaults: UserDefaults = .standard) {
+    /// Device-only store (tests).
+    convenience init(defaults: UserDefaults = .standard) {
+        self.init(defaults: defaults, sync: nil)
+    }
+
+    init(defaults: UserDefaults, sync: BlockedHostsSyncing?) {
         self.defaults = defaults
+        self.sync = sync
         let loaded = Self.load(from: defaults)
         blocked = loaded
         BlockedContentSnapshot.shared.replace(with: Set(loaded.map(\.id)))
@@ -48,13 +60,56 @@ final class BlockedContentStore: ObservableObject {
     func block(id: UUID, kind: BlockedHost.Kind, displayName: String) {
         guard !isBlocked(id) else { return }
         let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        blocked.append(BlockedHost(id: id, kind: kind, displayName: name.isEmpty ? "Unnamed host" : name, blockedAt: Date()))
+        let host = BlockedHost(id: id, kind: kind, displayName: name.isEmpty ? "Unnamed host" : name, blockedAt: Date())
+        blocked.append(host)
+        var pending = pendingUnblocks
+        pending.remove(id)
+        pendingUnblocks = pending
         persist()
+        pushToServer { sync, session in try await sync.add([host], session: session) }
     }
 
     func unblock(id: UUID) {
         blocked.removeAll { $0.id == id }
+        var pending = pendingUnblocks
+        pending.insert(id)
+        pendingUnblocks = pending
         persist()
+        pushToServer { [weak self] sync, session in
+            try await sync.remove([id], session: session)
+            await self?.clearPendingUnblock(id)
+        }
+    }
+
+    /// Call when the signed-in account changes (or at launch). Signed out: device-only. Signed in: send pending
+    /// unblocks, then merge the account list and the device list (union), then upload anything only on this device.
+    func syncWithAccount(session: UserSession?) async {
+        syncSession = session
+        guard let session, let sync, !serverUnavailable else { return }
+        do {
+            let pending = pendingUnblocks
+            if !pending.isEmpty {
+                try await sync.remove(Array(pending), session: session)
+                pendingUnblocks = []
+            }
+            let remote = try await sync.fetch(session: session)
+            guard syncSession?.userID == session.userID else { return }
+            let remoteIDs = Set(remote.map(\.id))
+            let localOnly = blocked.filter { !remoteIDs.contains($0.id) }
+            var merged = blocked
+            for host in remote where !merged.contains(where: { $0.id == host.id }) {
+                merged.append(host)
+            }
+            if merged != blocked {
+                blocked = merged
+                persist()
+            }
+            if !localOnly.isEmpty {
+                try await sync.add(localOnly, session: session)
+            }
+        } catch {
+            handleSyncError(error)
+        }
     }
 
     /// The id that a block on this listing applies to: its organisation, otherwise its author.
@@ -66,6 +121,44 @@ final class BlockedContentStore: ObservableObject {
             return (author, .person, event.contactName ?? event.organisationName ?? "this person")
         }
         return nil
+    }
+
+    private func pushToServer(_ work: @escaping (BlockedHostsSyncing, UserSession) async throws -> Void) {
+        guard let sync, let session = syncSession, !serverUnavailable else { return }
+        Task { [weak self] in
+            do {
+                try await work(sync, session)
+            } catch {
+                self?.handleSyncError(error)
+            }
+        }
+    }
+
+    private func handleSyncError(_ error: Error) {
+        // Table missing (migration not applied) or endpoint gone: stay device-only for this launch.
+        if case BlockedHostsSyncError.unavailable = error {
+            serverUnavailable = true
+        }
+        // Anything else (offline, expired token): keep the device list; the next sign-in or launch retries.
+    }
+
+    private func clearPendingUnblock(_ id: UUID) {
+        var pending = pendingUnblocks
+        pending.remove(id)
+        pendingUnblocks = pending
+    }
+
+    private var pendingUnblocks: Set<UUID> {
+        get {
+            guard let data = defaults.data(forKey: Self.pendingUnblocksKey),
+                  let ids = try? JSONDecoder().decode(Set<UUID>.self, from: data) else { return [] }
+            return ids
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: Self.pendingUnblocksKey)
+            }
+        }
     }
 
     private func persist() {
@@ -83,8 +176,6 @@ final class BlockedContentStore: ObservableObject {
     }
 }
 
-/// Thread-safe read-only copy of the blocked ids, used by the network layer (which runs off the main actor)
-/// to drop blocked content before any screen sees it.
 nonisolated final class BlockedContentSnapshot: @unchecked Sendable {
     static let shared = BlockedContentSnapshot()
     static let didChangeNotification = Notification.Name("communityCalendar.blockedHostsDidChange")

@@ -112,7 +112,7 @@ struct EventDetailScreen: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("You won't see their listings, polls, notices or host page in Coast Calendar on this device. They aren't told. You can unblock them any time in Settings, Blocked hosts.")
+            Text("You won't see their listings, polls, notices or host page in Coast Calendar. They aren't told. If you're signed in, this is saved to your account. You can unblock them any time in Settings, Blocked hosts.")
         }
         
         .alert("Remove this date?", isPresented: $showRemoveConfirm) {
@@ -975,7 +975,7 @@ struct OrganiserEventsScreen: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("You won't see their listings, polls, notices or host page in Coast Calendar on this device. They aren't told. You can unblock them any time in Settings, Blocked hosts.")
+            Text("You won't see their listings, polls, notices or host page in Coast Calendar. They aren't told. If you're signed in, this is saved to your account. You can unblock them any time in Settings, Blocked hosts.")
         }
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -2217,7 +2217,7 @@ struct BlockHostPanel: View {
                 .font(.headline.weight(.black))
                 .foregroundStyle(PCCTheme.ink)
 
-            Text("Blocking hides everything from \(hostName) in Coast Calendar on this device. You can unblock in Settings.")
+            Text("Blocking hides everything from \(hostName) in Coast Calendar. You can unblock in Settings.")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(PCCTheme.text)
                 .lineSpacing(2)

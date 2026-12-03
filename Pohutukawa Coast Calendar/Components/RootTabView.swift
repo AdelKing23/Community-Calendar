@@ -99,6 +99,14 @@ struct RootTabView: View {
         .task(id: userSessionStore.session?.userID) {
             await decideWelcome()
         }
+        .task(id: userSessionStore.session?.userID) {
+            // Build 24: keep the block list in the account when signed in (device-only if signed out, offline,
+            // or the server table isn't there yet).
+            if userSessionStore.session != nil {
+                await userSessionStore.refreshIfNeeded()
+            }
+            await BlockedContentStore.shared.syncWithAccount(session: userSessionStore.session)
+        }
         .pccOnChange(of: otherRootSheetIsUp) { _, isUp in
             // t224: a sheet can't open while another root sheet is up; show the queued welcome once they close.
             guard !isUp else { return }

@@ -15,7 +15,7 @@ struct BlockedHostsScreen: View {
                         .foregroundStyle(PCCTheme.ink)
                         .accessibilityAddTraits(.isHeader)
 
-                    Text("You don't see listings, polls, notices or host pages from anyone on this list. They aren't told when you block or unblock them. To report something unsafe, use Report this listing on the listing page.")
+                    Text("You don't see listings, polls, notices or host pages from anyone on this list. They aren't told when you block or unblock them. If you're signed in, this list is saved to your account. To report something unsafe, use Report this listing on the listing page.")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(PCCTheme.text)
                         .lineSpacing(2)
