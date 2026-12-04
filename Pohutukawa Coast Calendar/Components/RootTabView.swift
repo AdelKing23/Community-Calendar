@@ -69,14 +69,10 @@ struct RootTabView: View {
                 }
             }
             .environment(\.pccTabBarHeight, tabBarHeight)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                // Build 24: in landscape, move the page up by the bar's height so content isn't covered.
-                if isLandscape && !isKeyboardVisible {
-                    Color.clear
-                        .frame(height: tabBarHeight + PCCBottomTabBar.contentMargin)
-                        .allowsHitTesting(false)
-                }
-            }
+            // Build 24: in landscape, lift the page by the bar's height so the bar doesn't cover it.
+            // Padding (not a safe-area inset) is used because the bar lives in a ZStack overlay,
+            // which does not shrink a child's safe area on its own. Portrait is unchanged.
+            .padding(.bottom, isLandscape && !isKeyboardVisible ? (tabBarHeight + PCCBottomTabBar.contentMargin) : 0)
             .transition(.opacity.combined(with: .scale(scale: 0.995)))
             .animation(.easeOut(duration: 0.18), value: selectedTab)
 
