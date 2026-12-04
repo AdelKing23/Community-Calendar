@@ -69,6 +69,7 @@ final class CoastCalendarUITests: XCTestCase {
     func tab(_ name: String) {
         let tabButton = app.buttons[name].firstMatch
         waitFor(tabButton).tap()
+        sleep(2) // let the tab transition finish before looking at the screen
     }
 
     func closeAreaSheetIfShown() {
@@ -137,10 +138,10 @@ final class CoastCalendarUITests: XCTestCase {
         dismissWelcomeIfShown()
         closeAreaSheetIfShown()
         tab("Settings")
-        let row = any("Notifications")
+        let row = any("Reminder settings")
         waitFor(row)
         row.tap()
-        waitFor(any("Notifications"))
+        waitFor(app.navigationBars["Notifications"])
         shot("notifications-screen")
         if button("Continue").waitForExistence(timeout: 5) {
             XCTAssertFalse(button("Allow notifications").exists)
@@ -185,8 +186,43 @@ final class CoastCalendarUITests: XCTestCase {
         waitFor(button("Unblock"))
         shot("blocked-hosts-list")
         button("Unblock").tap()
-        waitFor(any("You haven't blocked anyone").exists ? any("You haven't blocked anyone") : any("haven’t blocked anyone"))
+        XCTAssertTrue(any("haven't blocked anyone").waitForExistence(timeout: 8) || any("haven’t blocked anyone").exists, "Empty state after Unblock")
         shot("blocked-hosts-empty")
+    }
+
+    // MARK: 3b. Block from the host page, then Unblock
+
+    func testBlockFromHostPage_ThenUnblockInSettings() throws {
+        launch()
+        dismissWelcomeIfShown()
+        closeAreaSheetIfShown()
+        guard openFirstListing() else { throw XCTSkip("No public listing available to open (live data)") }
+        let hostLink = scrollTo(button("Open member page").exists ? button("Open member page") : button("See organiser listings"), maxSwipes: 10)
+        guard hostLink.exists else { throw XCTSkip("Listing has no host page link") }
+        hostLink.tap()
+        sleep(2)
+        shot("host-page")
+        let menu = app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'More','Menu','ellipsis.circle'}")).firstMatch
+        let menuButton = menu.exists ? menu : app.navigationBars.buttons.element(boundBy: app.navigationBars.buttons.count - 1)
+        menuButton.tap()
+        let blockItem = button("Block this")
+        waitFor(blockItem)
+        shot("host-page-menu")
+        blockItem.tap()
+        waitFor(app.buttons["Block"].firstMatch)
+        shot("host-page-block-confirmation")
+        app.buttons["Block"].firstMatch.tap()
+        sleep(2)
+        shot("host-page-after-block")
+        tab("Settings")
+        let blocked = scrollTo(any("Blocked hosts"))
+        XCTAssertTrue(blocked.exists, "Blocked hosts row")
+        blocked.tap()
+        waitFor(button("Unblock"))
+        shot("blocked-hosts-list-from-host-page")
+        button("Unblock").tap()
+        XCTAssertTrue(any("haven't blocked anyone").waitForExistence(timeout: 8) || any("haven’t blocked anyone").exists, "Empty state after Unblock")
+        shot("blocked-hosts-empty-after-host-page-block")
     }
 
     // MARK: 4. Report flow (signed out): opens, shows email option, never submitted
@@ -264,7 +300,7 @@ final class CoastCalendarUITests: XCTestCase {
             tab(tabName)
             sleep(3)
             let candidates = app.scrollViews.firstMatch.descendants(matching: .button)
-                .matching(NSPredicate(format: "label.length > 25 AND NOT (label BEGINSWITH 'Continue') AND NOT (label CONTAINS 'Location') AND NOT (label CONTAINS 'Notification')"))
+                .matching(NSPredicate(format: "label MATCHES '.{26,}' AND NOT (label BEGINSWITH 'Continue') AND NOT (label CONTAINS 'Location') AND NOT (label CONTAINS 'Notification')"))
             let count = min(candidates.count, 8)
             for i in 0..<count {
                 let card = candidates.element(boundBy: i)
