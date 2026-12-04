@@ -41,12 +41,16 @@ struct RootTabView: View {
     @State private var showMembershipApplication = false
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
-    /// iPhone landscape (compact height): the floating bar still sits at the bottom and would cover the page.
-    /// Portrait is unchanged. No portrait lock.
+    /// iPhone landscape (compact height): the tab bar becomes a vertical rail on the left edge.
+    /// Portrait (and iPad / regular height) is unchanged. No portrait lock.
     private var isLandscape: Bool { verticalSizeClass == .compact }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: isLandscape ? .leading : .bottom) {
+            if isLandscape {
+                // Fills the strip left of the page (the page's own background is shifted right by the rail).
+                PCCScreenBackground()
+            }
             Group {
                 switch selectedTab {
                 case .home:
@@ -69,14 +73,14 @@ struct RootTabView: View {
                 }
             }
             .environment(\.pccTabBarHeight, tabBarHeight)
-            // Build 24: in landscape, lift the page by the bar's height so the bar doesn't cover it.
-            // Padding (not a safe-area inset) is used because the bar lives in a ZStack overlay,
-            // which does not shrink a child's safe area on its own. Portrait is unchanged.
-            .padding(.bottom, isLandscape && !isKeyboardVisible ? (tabBarHeight + PCCBottomTabBar.contentMargin) : 0)
+            // Build 24: in landscape, the page sits to the right of the rail and uses the full height.
+            .padding(.leading, isLandscape ? PCCSideTabRail.pageInset : 0)
             .transition(.opacity.combined(with: .scale(scale: 0.995)))
             .animation(.easeOut(duration: 0.18), value: selectedTab)
 
-            if !isKeyboardVisible {
+            if isLandscape {
+                PCCSideTabRail(selectedTab: $selectedTab)
+            } else if !isKeyboardVisible {
                 PCCBottomTabBar(selectedTab: $selectedTab)
                     .pccReportsTabBarHeight() // t318: measured so tab content clears the real bar height
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -567,5 +571,62 @@ struct PCCBottomTabBar: View {
         .shadow(color: PCCTheme.deepGreen.opacity(0.14), radius: 18, x: 0, y: 10)
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
+    }
+}
+
+/// Build 24: landscape (compact height) version of the floating tab bar: same five tabs, icons, labels, colours and
+/// selected style, laid out as a vertical rail on the leading edge. It sits inside the safe area, so it clears the
+/// notch / Dynamic Island, and the page is padded to its right.
+struct PCCSideTabRail: View {
+    static let itemWidth: CGFloat = 60
+    static let railPadding: CGFloat = 7
+    static let leadingMargin: CGFloat = 10
+    static let gapToPage: CGFloat = 8
+    /// Space the page leaves on the left: margin + rail (item + padding on both sides) + gap.
+    static var pageInset: CGFloat { leadingMargin + itemWidth + railPadding * 2 + gapToPage }
+
+    @Binding var selectedTab: MainTab
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(MainTab.allCases) { tab in
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                        selectedTab = tab
+                    }
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: tab.icon)
+                            .font(.system(size: tab == .create ? 22 : 17, weight: .bold))
+
+                        Text(tab.rawValue)
+                            .font(.system(size: 9, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
+                    }
+                    .foregroundStyle(selectedTab == tab ? .white : PCCTheme.text)
+                    .frame(width: Self.itemWidth)
+                    .frame(minHeight: 40)
+                    .padding(.vertical, tab == .create ? 7 : 6)
+                    .background(
+                        selectedTab == tab ? PCCTheme.leafGreen : .clear,
+                        in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.rawValue)
+                .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+            }
+        }
+        .padding(Self.railPadding)
+        .background(.white, in: RoundedRectangle(cornerRadius: PCCTheme.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: PCCTheme.cardRadius, style: .continuous)
+                .stroke(.white.opacity(0.95), lineWidth: 1)
+        )
+        .shadow(color: PCCTheme.deepGreen.opacity(0.14), radius: 18, x: 0, y: 10)
+        .padding(.leading, Self.leadingMargin)
+        .padding(.vertical, 8)
+        .frame(maxHeight: .infinity, alignment: .center)
     }
 }
