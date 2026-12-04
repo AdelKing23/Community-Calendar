@@ -176,7 +176,8 @@ final class CoastCalendarUITests: XCTestCase {
         waitFor(app.buttons["Block"].firstMatch)
         shot("block-confirmation")
         XCTAssertTrue(any("They aren’t told").exists || any("They aren't told").exists)
-        XCTAssertTrue(button("Cancel").exists)
+        // iOS shows this as a popover (no Cancel button); the second choice must be offered.
+        XCTAssertTrue(button("Block and report this listing").exists, "Block and report option")
         app.buttons["Block"].firstMatch.tap()
         // Back out to Settings > Blocked hosts
         if !app.buttons["Settings"].exists { app.navigationBars.buttons.firstMatch.tap() }
@@ -199,9 +200,15 @@ final class CoastCalendarUITests: XCTestCase {
         dismissWelcomeIfShown()
         closeAreaSheetIfShown()
         guard openFirstListing() else { throw XCTSkip("No public listing available to open (live data)") }
-        let hostLink = scrollTo(button("Open member page").exists ? button("Open member page") : button("See organiser listings"), maxSwipes: 10)
-        guard hostLink.exists else { throw XCTSkip("Listing has no host page link") }
-        hostLink.tap()
+        let listedBy = scrollTo(button("Listed by"), maxSwipes: 10)
+        guard listedBy.exists else { throw XCTSkip("Listing has no 'Listed by' panel") }
+        listedBy.tap()
+        sleep(2)
+        shot("organiser-sheet")
+        let openMember = button("Open member page")
+        let seeListings = button("See organiser listings")
+        guard openMember.waitForExistence(timeout: 8) || seeListings.exists else { throw XCTSkip("Organiser sheet has no host page link") }
+        (openMember.exists ? openMember : seeListings).tap()
         sleep(2)
         shot("host-page")
         let menu = app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'More','Menu','ellipsis.circle'}")).firstMatch
