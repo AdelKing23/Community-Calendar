@@ -297,19 +297,19 @@ final class CoastCalendarUITests: XCTestCase {
     // MARK: navigation helpers
 
     func openFirstListing() -> Bool {
-        // Debug aid: record where we looked so a skipped run is explainable from screenshots.
-        // A listing card is a tappable element that contains a date/title; try cards in What's On, then Home.
+        // Prefer the in-memory "UI Test Listing" (injected under -ccUITest). Fall back to any live card.
         for tabName in ["What's On", "Home"] {
             tab(tabName)
             sleep(3)
             if tabName == "What's On" {
-                // Widest area first so the single live listing is in scope, then the Upcoming list.
-                for scope in ["New Zealand", "Auckland"] where app.buttons[scope].exists {
-                    app.buttons[scope].tap(); sleep(3)
-                    break
-                }
-                if app.buttons["Upcoming"].exists { app.buttons["Upcoming"].tap(); sleep(3) }
                 shot("listing-search-whatson")
+            }
+            let stub = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "UI Test Listing")).firstMatch
+            if stub.waitForExistence(timeout: 8) {
+                if stub.isHittable { stub.tap() } else { scrollTo(stub, maxSwipes: 6).tap() }
+                if scrollTo(button("Report this listing"), maxSwipes: 8).exists { return true }
+                if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap() }
+                else { closeTopSheet() }
             }
             let candidates = app.scrollViews.firstMatch.descendants(matching: .button)
                 .matching(NSPredicate(format: "label MATCHES '.{26,}' AND NOT (label BEGINSWITH 'Continue') AND NOT (label CONTAINS 'Location') AND NOT (label CONTAINS 'Notification')"))

@@ -25,7 +25,7 @@ nonisolated struct BlockedHost: Codable, Identifiable, Equatable, Hashable, Send
 
 @MainActor
 final class BlockedContentStore: ObservableObject {
-    static let shared = BlockedContentStore(defaults: .standard, sync: serverSyncEnabled ? (BlockedHostsSyncService() as any BlockedHostsSyncing) : nil)
+    static let shared = BlockedContentStore(defaults: .standard, sync: (serverSyncEnabled && !CCUITestMode.isActive) ? (BlockedHostsSyncService() as any BlockedHostsSyncing) : nil)
 
     /// Master switch for the account copy. Safe while the table is missing: any failure falls back to device-only.
     static let serverSyncEnabled = true
@@ -85,6 +85,7 @@ final class BlockedContentStore: ObservableObject {
     /// unblocks, then merge the account list and the device list (union), then upload anything only on this device.
     func syncWithAccount(session: UserSession?) async {
         syncSession = session
+        if CCUITestMode.isActive { return } // UI tests stay device-only; no server writes
         guard let session, let sync, !serverUnavailable else { return }
         do {
             let pending = pendingUnblocks
@@ -124,6 +125,7 @@ final class BlockedContentStore: ObservableObject {
     }
 
     private func pushToServer(_ work: @escaping (any BlockedHostsSyncing, UserSession) async throws -> Void) {
+        if CCUITestMode.isActive { return } // UI tests stay device-only; no server writes
         guard let sync, let session = syncSession, !serverUnavailable else { return }
         Task { [weak self] in
             do {

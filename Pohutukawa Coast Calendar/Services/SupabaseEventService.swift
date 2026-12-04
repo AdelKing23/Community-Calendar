@@ -631,7 +631,7 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
 
         let localEvents = try await fetchPublicEvents(with: components, logContext: "public")
         let withTopics = await attachingTopics(to: localEvents)
-        return await applyingActivePromotions(to: withTopics, accessToken: nil)
+        return CCUITestMode.withStubListing(await applyingActivePromotions(to: withTopics, accessToken: nil))
     }
 
     func fetchPublishedEvents(from rangeStart: Date, to rangeEnd: Date) async throws -> [LocalEvent] {
@@ -648,7 +648,7 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
 
         let localEvents = try await fetchPublicEvents(with: components, logContext: "public range")
         let withTopics = await attachingTopics(to: localEvents)
-        return await applyingActivePromotions(to: withTopics, accessToken: nil)
+        return CCUITestMode.withStubListing(await applyingActivePromotions(to: withTopics, accessToken: nil))
     }
 
     func fetchPublishedEvents(locationScopeID: String) async throws -> [LocalEvent] {
@@ -658,7 +658,7 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
 
         let eventIDs = try await fetchPublishedEventIDs(locationScopeID: locationScopeID)
         print("[Home] location IDs scope=\(locationScopeID) count=\(eventIDs.count)")
-        guard !eventIDs.isEmpty else { return [] }
+        guard !eventIDs.isEmpty else { return CCUITestMode.withStubListing([]) }
 
         guard var components = publicEventsURLComponents else {
             throw SupabaseServiceError.notConfigured
@@ -675,12 +675,11 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
 
         let localEvents = try await fetchPublicEvents(with: components, logContext: "public location")
         let withTopics = await attachingTopics(to: localEvents)
-        return await applyingActivePromotions(to: withTopics, accessToken: nil)
+        return CCUITestMode.withStubListing(await applyingActivePromotions(to: withTopics, accessToken: nil))
     }
 
     func fetchPublishedEvents(submittedBy userID: UUID) async throws -> [LocalEvent] {
-        _ = userID
-        return []
+        return CCUITestMode.withStubListing([], authorID: userID)
     }
 
     // MARK: Home calendar
@@ -696,7 +695,7 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
         guard let eventIDs else {
             return try await fetchPublishedEvents(from: rangeStart, to: rangeEnd)
         }
-        guard !eventIDs.isEmpty else { return [] }
+        guard !eventIDs.isEmpty else { return CCUITestMode.withStubListing([]) }
 
         var collected: [LocalEvent] = []
         let batchSize = 150
@@ -716,7 +715,7 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
         }
 
         let withTopics = await attachingTopics(to: collected)
-        return await applyingActivePromotions(to: withTopics, accessToken: nil)
+        return CCUITestMode.withStubListing(await applyingActivePromotions(to: withTopics, accessToken: nil))
     }
 
     func fetchEventsByIDs(_ ids: [UUID], accessToken: String?) async throws -> [LocalEvent] {
@@ -732,7 +731,7 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
         let (data, response) = try await session.data(for: token.isEmpty ? request(url: url) : request(url: url, accessToken: token))
         try validate(response)
         let loaded = await events(from: try decoder.decode([SupabaseEventRecord].self, from: data), accessToken: accessToken, logContext: "going ids")
-        return BlockedContentSnapshot.shared.filter(loaded) // Build 24 (1.2)
+        return CCUITestMode.withStubListing(BlockedContentSnapshot.shared.filter(loaded)) // Build 24 (1.2); stub is in-memory only
     }
 
     func fetchPublishedEvents(businessProfileID profileID: UUID) async throws -> [LocalEvent] {
@@ -750,7 +749,7 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
 
         let localEvents = try await fetchPublicEvents(with: components, logContext: "public business profile")
         let withTopics = await attachingTopics(to: localEvents)
-        return await applyingActivePromotions(to: withTopics, accessToken: nil)
+        return CCUITestMode.withStubListing(await applyingActivePromotions(to: withTopics, accessToken: nil), hostID: profileID)
     }
 
     func submitPollResponse(eventID: UUID, userID: UUID, selectedOption: String?, customAnswer: String?, accessToken: String) async throws {
