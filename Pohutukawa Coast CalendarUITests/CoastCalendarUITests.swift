@@ -127,8 +127,10 @@ final class CoastCalendarUITests: XCTestCase {
         // What's On shows the denied row.
         waitFor(app.buttons["Done"]).tap()
         tab("What's On")
-        waitFor(any("Location is off"))
-        shot("whatson-location-off")
+        shot("whatson-after-deny")
+        // Designed behaviour after Deny: default area + a friendly note (not an error row).
+        let note = scrollTo(any("Choose an area from the list"), maxSwipes: 4)
+        XCTAssertTrue(note.exists, "What's On explains location is off and offers areas")
     }
 
     // MARK: 2. Notifications card
@@ -295,10 +297,20 @@ final class CoastCalendarUITests: XCTestCase {
     // MARK: navigation helpers
 
     func openFirstListing() -> Bool {
+        // Debug aid: record where we looked so a skipped run is explainable from screenshots.
         // A listing card is a tappable element that contains a date/title; try cards in What's On, then Home.
         for tabName in ["What's On", "Home"] {
             tab(tabName)
             sleep(3)
+            if tabName == "What's On" {
+                // Widest area first so the single live listing is in scope, then the Upcoming list.
+                for scope in ["New Zealand", "Auckland"] where app.buttons[scope].exists {
+                    app.buttons[scope].tap(); sleep(3)
+                    break
+                }
+                if app.buttons["Upcoming"].exists { app.buttons["Upcoming"].tap(); sleep(3) }
+                shot("listing-search-whatson")
+            }
             let candidates = app.scrollViews.firstMatch.descendants(matching: .button)
                 .matching(NSPredicate(format: "label MATCHES '.{26,}' AND NOT (label BEGINSWITH 'Continue') AND NOT (label CONTAINS 'Location') AND NOT (label CONTAINS 'Notification')"))
             let count = min(candidates.count, 8)
