@@ -39,6 +39,11 @@ struct RootTabView: View {
     @State private var welcomePending = false
     @State private var showAccountAccess = false
     @State private var showMembershipApplication = false
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// iPhone landscape (compact height): the floating bar still sits at the bottom and would cover the page.
+    /// Portrait is unchanged. No portrait lock.
+    private var isLandscape: Bool { verticalSizeClass == .compact }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -64,6 +69,14 @@ struct RootTabView: View {
                 }
             }
             .environment(\.pccTabBarHeight, tabBarHeight)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // Build 24: in landscape, move the page up by the bar's height so content isn't covered.
+                if isLandscape && !isKeyboardVisible {
+                    Color.clear
+                        .frame(height: tabBarHeight + PCCBottomTabBar.contentMargin)
+                        .allowsHitTesting(false)
+                }
+            }
             .transition(.opacity.combined(with: .scale(scale: 0.995)))
             .animation(.easeOut(duration: 0.18), value: selectedTab)
 
@@ -492,12 +505,18 @@ extension View {
 
 private struct PCCTabBarClearance: ViewModifier {
     @Environment(\.pccTabBarHeight) private var tabBarHeight
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear
-                .frame(height: tabBarHeight + PCCBottomTabBar.contentMargin)
-                .allowsHitTesting(false)
+        // In landscape, RootTabView already insets the page; don't add the same gap twice.
+        if verticalSizeClass == .compact {
+            content
+        } else {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                Color.clear
+                    .frame(height: tabBarHeight + PCCBottomTabBar.contentMargin)
+                    .allowsHitTesting(false)
+            }
         }
     }
 }
