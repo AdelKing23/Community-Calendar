@@ -64,6 +64,12 @@ enum SupabaseServiceError: LocalizedError {
     }
 
     private static func translatedPostgRESTMessage(code: String, object: [String: Any]) -> String? {
+        // Build 24 hardening gates: the database sends the exact sentence to show (hint) with a stable code (message).
+        if let raw = object["message"] as? String,
+           raw.hasPrefix("cc_gate_") || raw == "listing_allowance_reached",
+           let hint = (object["hint"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !hint.isEmpty {
+            return hint
+        }
         let message = [
             object["message"] as? String,
             object["details"] as? String,
@@ -297,7 +303,7 @@ protocol MemberFollowingManaging {
 
 protocol MemberNoticeManaging {
     func fetchMemberNotices(profileID: UUID, accessToken: String?) async throws -> [MemberNoticeRecord]
-    func createMemberNotice(profileID: UUID, ownerUserID: UUID, title: String, summary: String, body: String, accessToken: String) async throws -> MemberNoticeRecord
+    func createMemberNotice(profileID: UUID, ownerUserID: UUID, title: String, summary: String, body: String, templateStyle: String, accessToken: String) async throws -> MemberNoticeRecord
     func fetchNoticeReads(accessToken: String) async throws -> [UUID]
     func markNoticeRead(noticeID: UUID, userID: UUID, accessToken: String) async throws
     func markAllNoticesRead(noticeIDs: [UUID], userID: UUID, accessToken: String) async throws
@@ -368,6 +374,13 @@ protocol SupportRequestSubmitting {
 
 protocol EventReportSubmitting {
     func submitEventReport(eventID: UUID, category: EventReportCategory, details: String?, accessToken: String) async throws -> UUID
+    func submitNoticeReport(noticeID: UUID, category: EventReportCategory, details: String?, accessToken: String) async throws -> UUID
+}
+
+extension EventReportSubmitting {
+    func submitNoticeReport(noticeID: UUID, category: EventReportCategory, details: String?, accessToken: String) async throws -> UUID {
+        throw SupabaseServiceError.notConfigured
+    }
 }
 
 protocol UserNotificationFetching {
@@ -1096,6 +1109,29 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
         return try decoder.decode(UUID.self, from: data)
     }
 
+    /// Build 24 (1.2): report a Notice or weekly letter privately to Support (server limits: 1 per person per notice, 5 reports an hour).
+    func submitNoticeReport(noticeID: UUID, category: EventReportCategory, details: String?, accessToken: String) async throws -> UUID {
+        guard let url = rpcURL(functionName: "submit_notice_report") else {
+            throw SupabaseServiceError.notConfigured
+        }
+
+        var request = request(url: url, accessToken: accessToken)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try encoder.encode(
+            NoticeReportSubmitRequest(
+                noticeID: noticeID,
+                category: category,
+                details: details?.trimmed.nilIfEmpty
+            )
+        )
+
+        let (data, response) = try await session.data(for: request)
+        try validate(response, data: data)
+
+        return try decoder.decode(UUID.self, from: data)
+    }
+
     func fetchMySupportRequests(userID: UUID, accessToken: String) async throws -> [SupportRequestRecord] {
         guard var components = supportRequestsURLComponents else {
             throw SupabaseServiceError.notConfigured
@@ -1526,7 +1562,7 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
         for id in noticeIDs { try await markNoticeRead(noticeID: id, userID: userID, accessToken: accessToken) }
     }
 
-    func createMemberNotice(profileID: UUID, ownerUserID: UUID, title: String, summary: String, body: String, accessToken: String) async throws -> MemberNoticeRecord {
+    func createMemberNotice(profileID: UUID, ownerUserID: UUID, title: String, summary: String, body: String, templateStyle: String, accessToken: String) async throws -> MemberNoticeRecord {
         guard let url = memberNoticesURLComponents?.url else {
             throw SupabaseServiceError.notConfigured
         }
@@ -1541,7 +1577,7 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
             title: title.trimmed,
             summary: summary.trimmed.nilIfEmpty,
             body: body.trimmed.nilIfEmpty,
-            templateStyle: "weekly_letter",
+            templateStyle: templateStyle,
             status: "published"
         ))
 
@@ -3467,6 +3503,18 @@ struct SupportRequestSubmitRequest: Encodable {
         case topic = "p_topic"
         case message = "p_message"
         case listingReference = "p_listing_reference"
+    }
+}
+
+struct NoticeReportSubmitRequest: Encodable {
+    let noticeID: UUID
+    let category: EventReportCategory
+    let details: String?
+
+    enum CodingKeys: String, CodingKey {
+        case noticeID = "p_notice_id"
+        case category = "p_category"
+        case details = "p_details"
     }
 }
 

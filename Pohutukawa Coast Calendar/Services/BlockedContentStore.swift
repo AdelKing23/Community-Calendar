@@ -62,11 +62,21 @@ final class BlockedContentStore: ObservableObject {
         let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         let host = BlockedHost(id: id, kind: kind, displayName: name.isEmpty ? "Unnamed host" : name, blockedAt: Date())
         blocked.append(host)
+        if kind == .organisation { clearBelongCache(for: id) }
         var pending = pendingUnblocks
         pending.remove(id)
         pendingUnblocks = pending
         persist()
         pushToServer { sync, session in try await sync.add([host], session: session) }
+    }
+
+    /// Blocking an organisation also ends Belong (the server removes the follow when the block is saved to the account).
+    /// Clear this device's cached "Belonging" state so the host page doesn't show it before the server answers.
+    private func clearBelongCache(for id: UUID) {
+        let suffix = "-" + id.uuidString.lowercased()
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("member-follow-") && key.hasSuffix(suffix) {
+            defaults.set(false, forKey: key)
+        }
     }
 
     func unblock(id: UUID) {

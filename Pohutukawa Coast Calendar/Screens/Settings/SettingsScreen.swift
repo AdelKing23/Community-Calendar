@@ -2037,7 +2037,7 @@ enum SettingsDocument: String, CaseIterable, Identifiable {
             ]
         case .privacy:
             return [
-                "Last updated 3 December 2026.",
+                "Last updated 6 December 2026.",
                 "Coast Calendar is run by Atlas Digital in New Zealand. This policy explains what information the Coast Calendar app and the website at coastcalendar.nz (“the Service”) collect, why, and what you can do about it. It is written to meet the New Zealand Privacy Act 2020.",
                 "1. Who to contact",
                 "Atlas Digital is responsible for your information. Our privacy officer can be reached at support@coastcalendar.nz.",
@@ -2056,7 +2056,7 @@ enum SettingsDocument: String, CaseIterable, Identifiable {
                 "3. How we use it",
                 "Only to run the Service: to sign you in, show and manage listings, send the notifications you ask for, provide your organisation’s plan, answer Support messages and keep the Service safe. We do not show ads, sell your information or track you across other apps or websites.",
                 "4. What is public",
-                "Published listings, polls and approved organisation pages (including their photos and contact details you choose to show) are public. Private organisation calendar items and unpublished content are visible only to that organisation’s account and to Support.",
+                "Published listings, polls and approved organisation pages (including their photos and contact details you choose to show) are public. Private organisation calendar dates are visible to that organisation’s account, people who Belong with it, and Support. Unpublished content is visible only to that organisation’s account and to Support.",
                 "5. Who we share it with",
                 "We use these providers to run the Service. They process information for us and for no other purpose:",
                 "• Supabase: database, sign-in and photo storage, hosted in Sydney, Australia",

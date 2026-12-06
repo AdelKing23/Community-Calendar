@@ -176,6 +176,7 @@ final class CoastCalendarUITests: XCTestCase {
         waitFor(app.buttons["Block"].firstMatch)
         shot("block-confirmation")
         XCTAssertTrue(any("They aren’t told").exists || any("They aren't told").exists)
+        XCTAssertTrue(any("that ends too").exists, "Block explains it also ends Belong")
         // iOS shows this as a popover (no Cancel button); the second choice must be offered.
         XCTAssertTrue(button("Block and report this listing").exists, "Block and report option")
         app.buttons["Block"].firstMatch.tap()
@@ -211,6 +212,8 @@ final class CoastCalendarUITests: XCTestCase {
         (openMember.exists ? openMember : seeListings).tap()
         sleep(2)
         shot("host-page")
+        // Belong is a toggle: "Belong" when you don't, "Leave" when you do (signed out it asks you to sign in).
+        XCTAssertTrue(button("Belong").exists || button("Leave").exists, "Belong / Leave button on the host page")
         let menu = app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'More','Menu','ellipsis.circle'}")).firstMatch
         let menuButton = menu.exists ? menu : app.navigationBars.buttons.element(boundBy: app.navigationBars.buttons.count - 1)
         menuButton.tap()
@@ -268,10 +271,12 @@ final class CoastCalendarUITests: XCTestCase {
         closeTopSheet()
         let privacy = scrollTo(any("Privacy Policy"))
         privacy.tap()
-        waitFor(any("Last updated 3 December 2026"))
+        waitFor(any("Last updated 6 December 2026"))
         let location = scrollTo(any("approximate location"), maxSwipes: 12)
         shot("privacy")
         XCTAssertTrue(location.exists, "Privacy policy describes the approximate location lookup")
+        let belong = scrollTo(any("people who Belong with it"), maxSwipes: 12)
+        XCTAssertTrue(belong.exists, "Privacy policy says private calendar dates are visible to people who Belong")
         XCTAssertFalse(any("A person on our team checks").exists, "Old 30-day deletion wording is gone")
     }
 

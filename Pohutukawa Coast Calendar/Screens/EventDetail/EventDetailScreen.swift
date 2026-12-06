@@ -112,7 +112,7 @@ struct EventDetailScreen: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("You won't see their listings, polls, notices or host page in Coast Calendar. They aren't told. If you're signed in, this is saved to your account. You can unblock them any time in Settings, Blocked hosts.")
+            Text("You won't see their listings, polls, notices or host page in Coast Calendar, and if you Belong with them, that ends too. They aren't told. If you're signed in, this is saved to your account. You can unblock them any time in Settings, Blocked hosts.")
         }
         
         .alert("Remove this date?", isPresented: $showRemoveConfirm) {
@@ -970,12 +970,13 @@ struct OrganiserEventsScreen: View {
             Button("Block", role: .destructive) {
                 guard let target = organiserBlockTarget else { return }
                 BlockedContentStore.shared.block(id: target.id, kind: target.kind, displayName: organiserName)
+                if isFollowing, target.kind == .organisation { Task { await endBelongAfterBlock() } }
                 PCCFeedback.success("\(organiserName) is blocked")
                 dismissOrganiser()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("You won't see their listings, polls, notices or host page in Coast Calendar. They aren't told. If you're signed in, this is saved to your account. You can unblock them any time in Settings, Blocked hosts.")
+            Text("You won't see their listings, polls, notices or host page in Coast Calendar, and if you Belong with them, that ends too. They aren't told. If you're signed in, this is saved to your account. You can unblock them any time in Settings, Blocked hosts.")
         }
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -1126,6 +1127,16 @@ struct OrganiserEventsScreen: View {
         }
     }
 
+    /// Blocking an organisation ends Belong. The server also does this when the block reaches the account; this covers
+    /// the moment in between (and older servers).
+    @MainActor
+    private func endBelongAfterBlock() async {
+        guard let profileID, let session = userSessionStore.session else { return }
+        isFollowing = false
+        UserDefaults.standard.set(false, forKey: followStorageKey(for: session.userID))
+        try? await service.setMemberFollow(profileID: profileID, userID: session.userID, isFollowing: false, accessToken: session.accessToken)
+    }
+
     @MainActor
     private func saveFollowState(_ newValue: Bool) async {
         let requestContext = userSessionStore.captureAccountContext()
@@ -1150,9 +1161,9 @@ struct OrganiserEventsScreen: View {
             isFollowing = newValue
             UserDefaults.standard.set(newValue, forKey: cacheKey)
             actionMessage = newValue
-                ? "You Belong with \(organiserName). Notices can appear in your updates."
-                : "Removed \(organiserName) from your Belonging."
-            if newValue { PCCFeedback.success("You Belong") } else { PCCFeedback.info("No longer Belonging") }
+                ? "You Belong with \(organiserName). Their notices can appear in your updates. Tap Leave any time."
+                : "You've left \(organiserName). You can Belong again any time."
+            if newValue { PCCFeedback.success("You Belong") } else { PCCFeedback.info("You've left") }
         } catch {
             guard userSessionStore.isCurrent(requestContext) else { return }
             actionMessage = "Belonging could not be saved: \(error.pccUserFacingMessage)"
@@ -1255,7 +1266,7 @@ struct OrganiserHeaderCard: View {
                 .background(PCCTheme.leafGreen.opacity(0.10), in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
 
                 Button(action: onFollow) {
-                    Label(isFollowing ? "Belonging" : "Belong", systemImage: isFollowing ? "checkmark.circle.fill" : "plus.circle.fill")
+                    Label(isFollowing ? "Leave" : "Belong", systemImage: isFollowing ? "minus.circle.fill" : "plus.circle.fill")
                         .font(.subheadline.weight(.black))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
@@ -1264,6 +1275,8 @@ struct OrganiserHeaderCard: View {
                 .foregroundStyle(.white)
                 .background(isFollowing ? PCCTheme.leafGreen : PCCTheme.pohutukawaOrange, in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
                 .disabled(profile == nil || isFollowActionBusy)
+                .accessibilityLabel(isFollowing ? "Leave \(organiserName)" : "Belong with \(organiserName)")
+                .accessibilityHint(isFollowing ? "You Belong now. Tap to leave." : "Get their notices and see their private dates.")
 
                 if let website = cleaned(profile?.publicWebsite), let url = URL(string: website) {
                     Link(destination: url) {
@@ -1549,7 +1562,7 @@ struct MemberNoticesScreen: View {
                             Button {
                                 showCreateNotice = true
                             } label: {
-                                Label("Create Notice", systemImage: "square.and.pencil")
+                                Label("Write a letter or notice", systemImage: "square.and.pencil")
                                     .font(.headline.weight(.black))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 13)
@@ -1617,7 +1630,8 @@ struct MemberNoticesScreen: View {
                 await loadNotices()
             }
             .sheet(item: $selectedNotice) { notice in
-                MemberNoticeDetailScreen(notice: notice, organiserName: organiserName)
+                MemberNoticeDetailScreen(notice: notice, organiserName: organiserName, canReport: !canCreateNotice)
+                    .environmentObject(userSessionStore)
             }
             .sheet(isPresented: $showCreateNotice) {
                 if let writerID = ownerUserID ?? userSessionStore.session?.userID {
@@ -1748,8 +1762,12 @@ struct MemberNoticeCard: View {
 
 struct MemberNoticeDetailScreen: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var userSessionStore: UserSessionStore
     let notice: MemberNoticeRecord
     let organiserName: String
+    var canReport: Bool = true
+    var reportService: EventReportSubmitting = SupabaseEventService()
+    @State private var isShowingReportSheet = false
 
     var body: some View {
         NavigationStack {
@@ -1793,6 +1811,12 @@ struct MemberNoticeDetailScreen: View {
                                 .padding(18)
                                 .pccCardStyle()
                         }
+
+                        if canReport {
+                            ReportListingPanel(noun: "notice") {
+                                isShowingReportSheet = true
+                            }
+                        }
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
@@ -1807,6 +1831,10 @@ struct MemberNoticeDetailScreen: View {
                         .font(.headline.weight(.bold))
                 }
             }
+            .sheet(isPresented: $isShowingReportSheet) {
+                ReportListingSheet(noticeID: notice.id, noticeTitle: notice.title, organiserName: organiserName, service: reportService)
+                    .environmentObject(userSessionStore)
+            }
         }
     }
 
@@ -1815,6 +1843,29 @@ struct MemberNoticeDetailScreen: View {
             return nil
         }
         return text
+    }
+}
+
+/// Build 24: what an organisation posts to the people who Belong. Each organisation can publish one of each every 7 days
+/// (enforced by the server; Support is exempt).
+enum MemberNoticeKind: String, CaseIterable, Identifiable {
+    case letter = "weekly_letter"
+    case notice = "notice_board"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .letter: return "Letter"
+        case .notice: return "Notice"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .letter: return "A weekly letter: news and updates for people who Belong."
+        case .notice: return "A short notice: a date, a place, or something people need to do."
+        }
     }
 }
 
@@ -1827,11 +1878,16 @@ struct MemberNoticeComposerScreen: View {
     let service: MemberNoticeManaging
     let onCreated: (MemberNoticeRecord) -> Void
 
+    @State private var kind: MemberNoticeKind = .letter
     @State private var title = ""
     @State private var summary = ""
     @State private var noticeBody = ""
     @State private var isSaving = false
     @State private var message: String?
+
+    static let titleLimit = 80
+    static let summaryLimit = 160
+    static let bodyLimit = 2000
 
     var body: some View {
         NavigationStack {
@@ -1841,20 +1897,36 @@ struct MemberNoticeComposerScreen: View {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 14) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("New Notice")
+                            Text(kind == .letter ? "New Letter" : "New Notice")
                                 .font(.system(size: 34, weight: .black, design: .serif))
                                 .foregroundStyle(PCCTheme.ink)
 
-                            Text("Write a Notice or weekly letter for people who visit \(organiserName).")
+                            Text("Write to the people who Belong with \(organiserName). You can post one letter and one notice every 7 days.")
                                 .font(.body.weight(.medium))
                                 .foregroundStyle(PCCTheme.text)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(20)
                         .pccCardStyle()
 
-                        BusinessTextField(title: "Title", text: $title, required: true, showValidation: message != nil)
-                        BusinessMultilineField(title: "Summary", text: $summary, prompt: "A short intro for the Notice list.")
-                        BusinessMultilineField(title: "Notice", text: $noticeBody, prompt: "Write the full Notice or weekly letter.")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Picker("Type", selection: $kind) {
+                                ForEach(MemberNoticeKind.allCases) { option in
+                                    Text(option.title).tag(option)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("notice-kind-picker")
+
+                            Text(kind.explanation)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(PCCTheme.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        BusinessTextField(title: "Title (up to \(Self.titleLimit) characters)", text: $title, required: true, showValidation: message != nil)
+                        BusinessMultilineField(title: "Summary (up to \(Self.summaryLimit) characters)", text: $summary, prompt: "A short intro. It's what shows in the phone alert.")
+                        BusinessMultilineField(title: kind == .letter ? "Letter" : "Notice", text: $noticeBody, prompt: kind == .letter ? "Write the full letter." : "Write the full notice.")
 
                         if let message {
                             Label(message, systemImage: "exclamationmark.triangle.fill")
@@ -1866,7 +1938,7 @@ struct MemberNoticeComposerScreen: View {
                         Button {
                             Task { await publish() }
                         } label: {
-                            Label(isSaving ? "Publishing" : "Publish Notice", systemImage: isSaving ? "hourglass" : "paperplane.fill")
+                            Label(isSaving ? "Publishing" : (kind == .letter ? "Publish letter" : "Publish notice"), systemImage: isSaving ? "hourglass" : "paperplane.fill")
                                 .font(.headline.weight(.black))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
@@ -1883,7 +1955,7 @@ struct MemberNoticeComposerScreen: View {
                 .pccScrollableKeyboardDismiss()
                 .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
             }
-            .navigationTitle("Create Notice")
+            .navigationTitle("Letter or notice")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .pccTopBarLeading) {
@@ -1898,6 +1970,18 @@ struct MemberNoticeComposerScreen: View {
     private func publish() async {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             message = "Add a title before publishing."
+            return
+        }
+        guard title.trimmingCharacters(in: .whitespacesAndNewlines).count <= Self.titleLimit else {
+            message = "Keep the title to \(Self.titleLimit) characters or fewer."
+            return
+        }
+        guard summary.trimmingCharacters(in: .whitespacesAndNewlines).count <= Self.summaryLimit else {
+            message = "Keep the summary to \(Self.summaryLimit) characters or fewer. It's what shows in the phone alert."
+            return
+        }
+        guard noticeBody.trimmingCharacters(in: .whitespacesAndNewlines).count <= Self.bodyLimit else {
+            message = "Keep the message to 2,000 characters or fewer."
             return
         }
         guard let session = userSessionStore.session, session.userID == ownerUserID else {
@@ -1917,6 +2001,7 @@ struct MemberNoticeComposerScreen: View {
                 title: title,
                 summary: summary,
                 body: noticeBody,
+                templateStyle: kind.rawValue,
                 accessToken: session.accessToken
             )
             onCreated(notice)
@@ -2175,6 +2260,7 @@ struct PublicContactNotice: View {
 }
 
 struct ReportListingPanel: View {
+    var noun: String = "listing"
     let onReport: () -> Void
 
     var body: some View {
@@ -2183,13 +2269,13 @@ struct ReportListingPanel: View {
                 .font(.headline.weight(.black))
                 .foregroundStyle(PCCTheme.ink)
 
-            Text("Report a listing if it looks unsafe, misleading, spammy or out of date. Reports go privately to Support.")
+            Text("Report a \(noun) if it looks unsafe, misleading, spammy or out of date. Reports go privately to Support.")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(PCCTheme.text)
                 .lineSpacing(2)
 
             Button(action: onReport) {
-                Label("Report this listing", systemImage: "flag.fill")
+                Label("Report this \(noun)", systemImage: "flag.fill")
                     .font(.subheadline.weight(.black))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -2240,16 +2326,54 @@ struct BlockHostPanel: View {
 }
 
 struct ReportListingSheet: View {
-    let event: LocalEvent
+    /// What is being reported: a listing, or (Build 24) a Notice or weekly letter.
+    enum Target {
+        case listing(id: UUID, title: String)
+        case notice(id: UUID, title: String, organiserName: String)
+    }
+
+    let target: Target
     let service: EventReportSubmitting
+
+    init(event: LocalEvent, service: EventReportSubmitting) {
+        self.target = .listing(id: event.id, title: event.title)
+        self.service = service
+    }
+
+    init(noticeID: UUID, noticeTitle: String, organiserName: String, service: EventReportSubmitting) {
+        self.target = .notice(id: noticeID, title: noticeTitle, organiserName: organiserName)
+        self.service = service
+    }
+
+    private var targetTitle: String {
+        switch target {
+        case .listing(_, let title), .notice(_, let title, _): return title
+        }
+    }
+
+    private var targetID: UUID {
+        switch target {
+        case .listing(let id, _), .notice(let id, _, _): return id
+        }
+    }
+
+    private var noun: String {
+        if case .notice = target { return "notice" }
+        return "listing"
+    }
 
     private var reportEmailURL: URL? {
         var components = URLComponents()
         components.scheme = "mailto"
         components.path = "support@coastcalendar.nz"
+        let lead: String
+        switch target {
+        case .listing(_, let title): lead = "Listing: \(title)"
+        case .notice(_, let title, let organiserName): lead = "Notice: \(title)\nOrganisation: \(organiserName)"
+        }
         components.queryItems = [
-            URLQueryItem(name: "subject", value: "Report: \(event.title)"),
-            URLQueryItem(name: "body", value: "Listing: \(event.title)\nReference: \(event.id.uuidString)\n\nWhat needs checking:\n")
+            URLQueryItem(name: "subject", value: "Report: \(targetTitle)"),
+            URLQueryItem(name: "body", value: "\(lead)\nReference: \(targetID.uuidString)\n\nWhat needs checking:\n")
         ]
         return components.url
     }
@@ -2275,12 +2399,12 @@ struct ReportListingSheet: View {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 16) {
                         VStack(alignment: .leading, spacing: 9) {
-                            Label("REPORT LISTING", systemImage: "flag.fill")
+                            Label(noun == "notice" ? "REPORT NOTICE" : "REPORT LISTING", systemImage: "flag.fill")
                                 .font(.caption.weight(.black))
                                 .tracking(1.4)
                                 .foregroundStyle(PCCTheme.pohutukawaRed)
 
-                            Text(event.title)
+                            Text(targetTitle)
                                 .font(.system(size: 30, weight: .black, design: .serif))
                                 .foregroundStyle(PCCTheme.ink)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -2309,7 +2433,7 @@ struct ReportListingSheet: View {
                             // Build 24 (1.2): people who aren't signed in can still report, by email.
                             if let reportEmailURL {
                                 Link(destination: reportEmailURL) {
-                                    Label("Or email Support about this listing", systemImage: "envelope.fill")
+                                    Label("Or email Support about this \(noun)", systemImage: "envelope.fill")
                                         .font(.subheadline.weight(.black))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 12)
@@ -2410,14 +2534,14 @@ struct ReportListingSheet: View {
                 throw SupabaseServiceError.authFailed
             }
 
-            _ = try await service.submitEventReport(
-                eventID: event.id,
-                category: category,
-                details: details,
-                accessToken: session.accessToken
-            )
+            switch target {
+            case .listing(let id, _):
+                _ = try await service.submitEventReport(eventID: id, category: category, details: details, accessToken: session.accessToken)
+            case .notice(let id, _, _):
+                _ = try await service.submitNoticeReport(noticeID: id, category: category, details: details, accessToken: session.accessToken)
+            }
             didSubmit = true
-            message = "Thanks. Support will review this listing."
+            message = noun == "notice" ? "Thanks. Support will take a look." : "Thanks. Support will review this listing."
             details = ""
         } catch {
             message = error.pccUserFacingMessage

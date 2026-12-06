@@ -199,6 +199,35 @@ final class CoreLogicTests: XCTestCase {
         XCTAssertEqual(payload["p_details"] as? String, " Looks suspicious ")
     }
 
+    // Build 24 hardening gates
+    func testNoticeReportPayloadMatchesPostgresSignature() throws {
+        let noticeID = try XCTUnwrap(UUID(uuidString: "49000000-0000-0000-0000-000000000301"))
+        let data = try JSONEncoder().encode(NoticeReportSubmitRequest(noticeID: noticeID, category: .spamOrScam, details: "FAKE"))
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(Set(payload.keys), ["p_notice_id", "p_category", "p_details"])
+        XCTAssertEqual(payload["p_notice_id"] as? String, noticeID.uuidString)
+        XCTAssertEqual(payload["p_category"] as? String, "spam_or_scam")
+    }
+
+    func testNoticeKindsMatchDatabaseTemplates() {
+        XCTAssertEqual(MemberNoticeKind.letter.rawValue, "weekly_letter")
+        XCTAssertEqual(MemberNoticeKind.notice.rawValue, "notice_board")
+        XCTAssertEqual(MemberNoticeKind.allCases.map(\.title), ["Letter", "Notice"])
+    }
+
+    func testGateErrorsShowTheDatabaseSentence() {
+        let body = #"{"code":"P0001","details":null,"hint":"You've already posted a notice in the last 7 days. You can post your next one on Sunday 13 December at 12:16pm.","message":"cc_gate_notice_weekly_limit"}"#
+        XCTAssertEqual(
+            SupabaseServiceError.requestFailed(400, body).errorDescription,
+            "You've already posted a notice in the last 7 days. You can post your next one on Sunday 13 December at 12:16pm."
+        )
+        let allowance = #"{"code":"P0001","details":"resets_at=2027-01-03T11:50:51Z","hint":"You've used this period's listing allowance. It resets on 4 January 2027 when your plan renews.","message":"listing_allowance_reached"}"#
+        XCTAssertEqual(
+            SupabaseServiceError.requestFailed(400, allowance).errorDescription,
+            "You've used this period's listing allowance. It resets on 4 January 2027 when your plan renews."
+        )
+    }
+
     func testSupportListingModerationPayloadMatchesPostgresSignature() throws {
         let eventID = try XCTUnwrap(UUID(uuidString: "49000000-0000-0000-0000-000000000201"))
         let data = try JSONEncoder().encode(
