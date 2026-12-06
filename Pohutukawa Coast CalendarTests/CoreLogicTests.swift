@@ -113,6 +113,9 @@ final class CoreLogicTests: XCTestCase {
         XCTAssertFalse(draft.hasMinimumRequiredFields)
 
         draft.organisationType = .sportsClub
+        XCTAssertFalse(draft.hasMinimumRequiredFields, "Public contact person is required too")
+
+        draft.contactName = "Sam"
         XCTAssertTrue(draft.hasMinimumRequiredFields)
     }
 
@@ -122,6 +125,7 @@ final class CoreLogicTests: XCTestCase {
             draft.name = "Aylah Test Membership"
             draft.organisationType = .communityGroup
             draft.email = " \(email) "
+            draft.contactName = "Aylah"
 
             let trace = MembershipApplicationValidationTrace.evaluate(
                 accountEmail: " \(email) ",
@@ -353,6 +357,7 @@ final class CoreLogicTests: XCTestCase {
         draft.name = "Aylah Test Membership"
         draft.organisationType = .communityGroup
         draft.email = "aylah@test.com"
+        draft.contactName = "Aylah"
         draft.selectedPlan = .localBusiness
 
         let trace = MembershipApplicationValidationTrace.evaluate(
@@ -394,6 +399,7 @@ final class CoreLogicTests: XCTestCase {
         draft.name = "Aylah Test Membership"
         draft.organisationType = .communityGroup
         draft.email = "aylah@test.com"
+        draft.contactName = "Aylah"
 
         let trace = MembershipApplicationValidationTrace.evaluate(
             accountEmail: nil,

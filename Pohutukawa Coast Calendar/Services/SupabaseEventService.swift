@@ -3558,6 +3558,13 @@ struct SupportListingModerationRequest: Encodable {
         case targetStatus = "p_target_status"
         case reason = "p_reason"
     }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(eventID, forKey: .eventID)
+        try container.encode(targetStatus, forKey: .targetStatus)
+        try container.encodeNullable(reason, forKey: .reason)
+    }
 }
 
 struct SupportApplyEventChangeRequest: Encodable {
