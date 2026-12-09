@@ -633,8 +633,8 @@ struct OrganiserIdentitySheet: View {
 
                         Text("These details are supplied by the listing owner and reviewed before publication.")
                             .font(.footnote.weight(.medium))
-                            .foregroundStyle(PCCTheme.text)
                             .lineSpacing(2)
+                            .pccOnWallpaper(.body)
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
@@ -642,6 +642,7 @@ struct OrganiserIdentitySheet: View {
                 }
             }
             .navigationTitle("Organiser")
+            .pccReadableNavigationBar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .pccTopBarTrailing) {
@@ -900,8 +901,8 @@ struct OrganiserEventsScreen: View {
                     if let actionMessage {
                         Label(actionMessage, systemImage: "checkmark.circle.fill")
                             .font(.caption.weight(.black))
-                            .foregroundStyle(PCCTheme.leafGreen)
                             .padding(.horizontal, 14)
+                            .pccOnWallpaper(.title)
                     }
 
                     if isLoading {
@@ -923,9 +924,11 @@ struct OrganiserEventsScreen: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Latest from \(organiserName)")
                                     .pccScreenTitleStyle()
+                                    .pccBellClearance()
 
                                 Text("Listings and polls are shown newest first.")
                                     .pccScreenSubtitleStyle()
+                                    .pccBellClearance()
                             }
 
                             ForEach(events) { event in
@@ -1920,8 +1923,8 @@ struct MemberNoticeComposerScreen: View {
 
                             Text(kind.explanation)
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(PCCTheme.text)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .pccOnWallpaper(.body)
                         }
 
                         BusinessTextField(title: "Title (up to \(Self.titleLimit) characters)", text: $title, required: true, showValidation: message != nil)
@@ -1931,8 +1934,8 @@ struct MemberNoticeComposerScreen: View {
                         if let message {
                             Label(message, systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(PCCTheme.pohutukawaRed)
                                 .padding(.horizontal, 4)
+                                .pccOnWallpaper(.title)
                         }
 
                         Button {
@@ -2042,13 +2045,13 @@ struct OrganiserDaySection: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(group.title)
                 .font(.title2.weight(.black))
-                .foregroundStyle(PCCTheme.ink)
+                .pccOnWallpaper(.title)
 
             ForEach(group.buckets) { bucket in
                 VStack(alignment: .leading, spacing: 10) {
                     Label(bucket.kind.title, systemImage: bucket.kind.icon)
                         .font(.subheadline.weight(.black))
-                        .foregroundStyle(PCCTheme.leafGreen)
+                        .pccOnWallpaper(.title)
 
                     ForEach(bucket.events) { event in
                         if event.isPoll {
@@ -2589,12 +2592,12 @@ struct OrgCalendarSheet: View {
 
                         Text(selectedDay.formatted(.dateTime.weekday(.wide).day().month(.wide)))
                             .font(.headline.weight(.black))
-                            .foregroundStyle(PCCTheme.ink)
+                            .pccOnWallpaper(.title)
 
                         if daysEvents.isEmpty {
                             Text("Nothing on this day yet.")
                                 .font(.subheadline.weight(.medium))
-                                .foregroundStyle(PCCTheme.text)
+                                .pccOnWallpaper(.body)
                         } else {
                             ForEach(daysEvents) { event in
                                 NavigationLink {
@@ -2623,7 +2626,7 @@ struct OrgCalendarSheet: View {
                         } else {
                             Text("This calendar is filled by \(organiserName). Belong to see private dates when they exist.")
                                 .font(.footnote.weight(.medium))
-                                .foregroundStyle(PCCTheme.text)
+                                .pccOnWallpaper(.body)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -2813,11 +2816,11 @@ struct MyCalendarSheet: View {
                         )
                         Text(selectedDay.formatted(.dateTime.weekday(.wide).day().month(.wide)))
                             .font(.headline.weight(.black))
-                            .foregroundStyle(PCCTheme.ink)
+                            .pccOnWallpaper(.title)
                         if daysEvents.isEmpty {
                             Text("Nothing on this day from organisations you belong to.")
                                 .font(.subheadline.weight(.medium))
-                                .foregroundStyle(PCCTheme.text)
+                                .pccOnWallpaper(.body)
                         } else {
                             ForEach(daysEvents) { event in
                                 NavigationLink {

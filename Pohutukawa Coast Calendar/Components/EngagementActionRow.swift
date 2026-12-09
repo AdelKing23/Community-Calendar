@@ -123,15 +123,15 @@ struct EventPlanSheet: View {
                             Label("PLAN THIS", systemImage: "sparkles")
                                 .font(.caption.weight(.black))
                                 .tracking(1.2)
-                                .foregroundStyle(PCCTheme.pohutukawaOrange)
+                                .pccOnWallpaper(.title)
 
                             Text(event.title)
                                 .font(.system(size: 28, weight: .black, design: .serif))
-                                .foregroundStyle(PCCTheme.ink)
+                                .pccOnWallpaper(.title)
 
                             Text("\(event.dateText) · \(event.timeText)\n\(event.venue), \(event.displayLocationName)")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(PCCTheme.text)
+                                .pccOnWallpaper(.body)
                         }
                         .padding(18)
                         .planSheetCardStyle()
@@ -466,11 +466,16 @@ struct EngagementButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: isSelected ? "\(icon).fill" : icon)
+            // Build 24 (10 Dec): tighter icon gap and a lower shrink limit so "Interested" is never cut to "Inter..." on 6.3-inch phones.
+            HStack(spacing: 3) {
+                Image(systemName: isSelected ? "\(icon).fill" : icon)
+                Text(title)
+            }
                 .font(.system(size: 11, weight: .black))
                 .foregroundStyle(isSelected ? PCCTheme.leafGreen : PCCTheme.text)
                 .lineLimit(1)
-                .minimumScaleFactor(0.72)
+                .minimumScaleFactor(0.6)
+                .accessibilityElement(children: .combine)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
                 .padding(.horizontal, 4)

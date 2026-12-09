@@ -946,17 +946,19 @@ struct MemberPageUnavailableSheet: View {
 
                     Text("No member page yet")
                         .font(.system(size: 32, weight: .black, design: .serif))
-                        .foregroundStyle(PCCTheme.ink)
+                        .pccOnWallpaper(.title)
 
                     Text("Submit a member profile first. Once it exists, this opens the public page locals will see, including your profile, contact actions, listings and polls.")
                         .font(.body.weight(.medium))
-                        .foregroundStyle(PCCTheme.text)
                         .lineSpacing(4)
+                        .pccOnWallpaper(.body)
 
                     Spacer()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(22)
+                .padding(.horizontal, 22)
+                .padding(.top, PCCKeyboardSpacing.standardTopPadding)
+                .padding(.bottom, 22)
             }
             .navigationTitle("Member Page")
             .navigationBarTitleDisplayMode(.inline)
@@ -1247,8 +1249,8 @@ struct AccountDetailsScreen: View {
                         if let savedMessage {
                             Label(savedMessage, systemImage: "checkmark.circle.fill")
                                 .font(.subheadline.weight(.bold))
-                                .foregroundStyle(PCCTheme.leafGreen)
                                 .padding(.horizontal, 4)
+                                .pccOnWallpaper(.title)
                         }
 
                         Button {
@@ -1267,8 +1269,8 @@ struct AccountDetailsScreen: View {
 
                         Text("Payment card details are not stored here. Apple handles subscriptions; Coast Calendar only records receipts and publishing access status.")
                             .font(.footnote.weight(.medium))
-                            .foregroundStyle(PCCTheme.text)
                             .lineSpacing(2)
+                            .pccOnWallpaper(.body)
 
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Account control")
@@ -1803,7 +1805,7 @@ struct NotificationSettingsScreen: View {
 
                         Text("\(reminderStore.activeReminderCount) reminder\(reminderStore.activeReminderCount == 1 ? "" : "s") currently scheduled on this device.")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(PCCTheme.text)
+                            .pccOnWallpaper(.body)
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
@@ -2198,12 +2200,12 @@ struct WallpaperPickerScreen: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Wallpaper")
                                 .font(.system(size: 38, weight: .black, design: .serif))
-                                .foregroundStyle(PCCTheme.ink)
+                                .pccOnWallpaper(.title, style: previewStyle)
 
                             Text("Preview a background before saving it. The original illustrated wallpaper stays available as the default.")
                                 .font(.body.weight(.medium))
-                                .foregroundStyle(PCCTheme.text)
                                 .lineSpacing(3)
+                                .pccOnWallpaper(.body, style: previewStyle)
                         }
 
                         WallpaperPreviewCard(style: previewStyle)
@@ -2255,7 +2257,7 @@ struct WallpaperPickerScreen: View {
                         .background(PCCTheme.leafGreen, in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 26)
+                    .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
             }
@@ -2394,11 +2396,11 @@ struct CardTintPickerScreen: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Card Colour")
                                 .font(.system(size: 38, weight: .black, design: .serif))
-                                .foregroundStyle(PCCTheme.ink)
+                                .pccOnWallpaper(.title)
 
                             Text("Pick a readable card surface for your wallpaper.")
                                 .font(.body.weight(.medium))
-                                .foregroundStyle(PCCTheme.text)
+                                .pccOnWallpaper(.body)
                         }
 
                         CardTintPreviewCard(style: previewStyle)
@@ -2460,7 +2462,7 @@ struct CardTintPickerScreen: View {
                         .background(PCCTheme.leafGreen, in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 26)
+                    .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
             }
@@ -2563,12 +2565,12 @@ struct ContactSupportScreen: View {
                     VStack(alignment: .leading, spacing: 16) {
                         Text("Contact Support")
                             .font(.system(size: 34, weight: .black, design: .serif))
-                            .foregroundStyle(PCCTheme.ink)
+                            .pccOnWallpaper(.title)
 
                         Text("Send a private request to Support. Your message is attached to your app account so we can follow up without showing a personal email in the app.")
                             .font(.body.weight(.medium))
-                            .foregroundStyle(PCCTheme.text)
                             .lineSpacing(3)
+                            .pccOnWallpaper(.body)
 
                         VStack(alignment: .leading, spacing: 14) {
                             if !userSessionStore.isSignedIn {
@@ -2657,7 +2659,7 @@ struct ContactSupportScreen: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 26)
+                    .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
                 .pccBottomKeyboardInset(PCCKeyboardSpacing.standardBottomInset)
@@ -5161,8 +5163,8 @@ struct MemberHomePageEditorSheet: View {
                     } else {
                         Label("Changes to an approved organisation's page are checked by Support before they go live.", systemImage: "checkmark.shield")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(PCCTheme.text)
                             .fixedSize(horizontal: false, vertical: true)
+                            .pccOnWallpaper(.body)
                     }
 
                     previewHeader
@@ -6819,7 +6821,7 @@ struct SavedRemindersScreen: View {
 
                         Text("\(reminderStore.activeReminderCount) event reminder\(reminderStore.activeReminderCount == 1 ? "" : "s") set on this device.")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(PCCTheme.text)
+                            .pccOnWallpaper(.body)
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
@@ -6988,7 +6990,7 @@ struct SettingsInfoSheet: View {
                     VStack(alignment: .leading, spacing: 16) {
                         Label(title, systemImage: icon)
                             .font(.system(size: 32, weight: .black, design: .serif))
-                            .foregroundStyle(PCCTheme.ink)
+                            .pccOnWallpaper(.title)
 
                         VStack(alignment: .leading, spacing: 14) {
                             ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
@@ -7002,7 +7004,7 @@ struct SettingsInfoSheet: View {
                         .pccCardStyle()
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 26)
+                    .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
             }

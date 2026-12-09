@@ -1256,7 +1256,7 @@ struct UserListingDetailSheet: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 22)
+                .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                 .padding(.bottom, PCCKeyboardSpacing.standardBottomInset)
             }
             .background(PCCScreenBackground())
@@ -1980,7 +1980,7 @@ struct ListingEditRequestSheet: View {
                     .disabled(!draft.canSubmit || isSubmitting)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 22)
+                .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                 .padding(.bottom, PCCKeyboardSpacing.formBottomPadding)
             }
             .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
@@ -2151,7 +2151,7 @@ struct ListingRemovalRequestSheet: View {
                     .disabled(isSubmitting)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 22)
+                .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                 .padding(.bottom, PCCKeyboardSpacing.formBottomPadding)
             }
             .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
