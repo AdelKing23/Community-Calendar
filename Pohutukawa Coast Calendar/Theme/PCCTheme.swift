@@ -9,6 +9,9 @@ enum PCCTheme {
     static let sand = Color(red: 0.86, green: 0.76, blue: 0.60)
     static let ink = Color(red: 0.10, green: 0.13, blue: 0.12)
 
+    /// Width kept free on the right of a pushed page's own heading text for the floating bell (48 pt button + 44 pt inset + gap).
+    static let bellClearance: CGFloat = 104
+
     static let cardRadius: CGFloat = 24
     static let smallRadius: CGFloat = 14
 
@@ -303,34 +306,51 @@ extension View {
 
     func pccScreenTitleStyle() -> some View {
         font(.title2.weight(.black))
-            .foregroundStyle(PCCTheme.screenSectionTitle)
-            .shadow(color: PCCTheme.wallpaperTextHalo, radius: 3)
+            .pccOnWallpaper(.title)
     }
 
     func pccScreenSubtitleStyle() -> some View {
         font(.subheadline.weight(.bold))
-            .foregroundStyle(PCCTheme.screenSubtitle)
-            .shadow(color: PCCTheme.wallpaperTextHalo, radius: 3)
+            .pccOnWallpaper(.body)
     }
 
     func pccScreenBodyStyle() -> some View {
         font(.body.weight(.medium))
-            .foregroundStyle(PCCTheme.screenSubtitle)
             .lineSpacing(3)
-            .shadow(color: PCCTheme.wallpaperTextHalo, radius: 3)
+            .pccOnWallpaper(.body)
     }
 
     func pccSettingsSectionTitleStyle() -> some View {
         font(.subheadline.weight(.black))
-            .foregroundStyle(PCCTheme.screenSectionTitle)
             .textCase(.uppercase)
-            .shadow(color: PCCTheme.wallpaperTextHalo, radius: 3)
+            .pccOnWallpaper(.title)
     }
 
     func pccSettingsFooterStyle() -> some View {
         font(.footnote.weight(.medium))
-            .foregroundStyle(PCCTheme.screenSectionFooter)
-            .shadow(color: PCCTheme.wallpaperTextHalo, radius: 3)
+            .pccOnWallpaper(.body)
+    }
+
+    /// Build 24 (10 Dec): the ONE style for any text drawn straight on the wallpaper (not inside a card).
+    /// On the photo wallpapers it is white with a soft dark shadow so it stays readable over bright or busy areas.
+    /// On the light "Original" illustrated wallpaper white would disappear, so it keeps the dark ink colours there.
+    /// Pass `style` only where a screen previews a wallpaper other than the saved one (the wallpaper picker).
+    /// Text inside cards keeps `pccCardTitleStyle` / `pccCardBodyStyle` / `pccCardMetaStyle`.
+    func pccOnWallpaper(_ role: PCCOnWallpaperRole = .body, style: PCCWallpaperStyle? = nil) -> some View {
+        modifier(PCCOnWallpaperTextModifier(role: role, styleOverride: style))
+    }
+
+    /// Build 24 (10 Dec): a solid, readable navigation bar so page content scrolls cleanly UNDER the bar (clipped, not
+    /// showing through it). The same look is also set app-wide in `PCCNavigationBarAppearance.install()`.
+    func pccReadableNavigationBar() -> some View {
+        toolbarBackground(PCCNavigationBarAppearance.barColor, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+    }
+
+    /// Build 24 (10 Dec): keeps a pushed page's own title and intro clear of the floating notification bell
+    /// (top right, about 100 pt in from the edge). Cards below can still run full width.
+    func pccBellClearance() -> some View {
+        padding(.trailing, PCCTheme.bellClearance)
     }
 
     func pccCardTitleStyle() -> some View {
@@ -347,6 +367,57 @@ extension View {
     func pccCardMetaStyle() -> some View {
         font(.caption.weight(.bold))
             .foregroundStyle(PCCTheme.cardMeta)
+    }
+}
+
+enum PCCNavigationBarAppearance {
+    static let barColor = Color(red: 0.98, green: 0.96, blue: 0.91).opacity(0.96)
+
+    /// Opaque cream bar with dark ink title and a hairline, for every navigation bar (pushed pages and sheets).
+    static func install() {
+        let bar = UIColor(red: 0.98, green: 0.96, blue: 0.91, alpha: 0.96)
+        let ink = UIColor(red: 0.10, green: 0.13, blue: 0.12, alpha: 1)
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = bar
+        appearance.shadowColor = UIColor.black.withAlphaComponent(0.10)
+        appearance.titleTextAttributes = [.foregroundColor: ink]
+        appearance.largeTitleTextAttributes = [.foregroundColor: ink]
+        let navigationBar = UINavigationBar.appearance()
+        navigationBar.standardAppearance = appearance
+        navigationBar.compactAppearance = appearance
+        navigationBar.scrollEdgeAppearance = appearance
+        navigationBar.compactScrollEdgeAppearance = appearance
+    }
+}
+
+enum PCCOnWallpaperRole {
+    case title
+    case body
+}
+
+extension PCCWallpaperStyle {
+    /// True for the photo wallpapers. "Original" (the cream illustrated one) is light, so white text can't be used on it.
+    var isPhoto: Bool { assetName != nil }
+}
+
+struct PCCOnWallpaperTextModifier: ViewModifier {
+    let role: PCCOnWallpaperRole
+    let styleOverride: PCCWallpaperStyle?
+    @AppStorage(PCCWallpaperStyle.storageKey) private var selectedWallpaper = PCCWallpaperStyle.ornament.rawValue
+
+    func body(content: Content) -> some View {
+        let style = styleOverride ?? PCCWallpaperStyle.style(for: selectedWallpaper)
+        if style.isPhoto {
+            content
+                .foregroundStyle(Color.white)
+                .shadow(color: .black.opacity(0.55), radius: 2, x: 0, y: 1)
+                .shadow(color: .black.opacity(0.28), radius: 8, x: 0, y: 2)
+        } else {
+            content
+                .foregroundStyle(role == .title ? PCCTheme.screenSectionTitle : PCCTheme.screenSubtitle)
+                .shadow(color: PCCTheme.wallpaperTextHalo, radius: 3)
+        }
     }
 }
 

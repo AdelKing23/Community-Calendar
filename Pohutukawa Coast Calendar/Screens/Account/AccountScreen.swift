@@ -9,11 +9,11 @@ struct AccountScreen: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("Account")
                         .font(.system(size: 40, weight: .black, design: .serif))
-                        .foregroundStyle(PCCTheme.ink)
+                        .pccOnWallpaper(.title)
 
                     Text("Public browsing works without an account.")
                         .font(.title3.weight(.medium))
-                        .foregroundStyle(PCCTheme.text)
+                        .pccOnWallpaper(.body)
 
                     AccountInfoCard(
                         icon: "person.crop.circle.badge.checkmark",

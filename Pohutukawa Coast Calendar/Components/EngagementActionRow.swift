@@ -123,15 +123,15 @@ struct EventPlanSheet: View {
                             Label("PLAN THIS", systemImage: "sparkles")
                                 .font(.caption.weight(.black))
                                 .tracking(1.2)
-                                .foregroundStyle(PCCTheme.pohutukawaOrange)
+                                .pccOnWallpaper(.title)
 
                             Text(event.title)
                                 .font(.system(size: 28, weight: .black, design: .serif))
-                                .foregroundStyle(PCCTheme.ink)
+                                .pccOnWallpaper(.title)
 
                             Text("\(event.dateText) · \(event.timeText)\n\(event.venue), \(event.displayLocationName)")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(PCCTheme.text)
+                                .pccOnWallpaper(.body)
                         }
                         .padding(18)
                         .planSheetCardStyle()

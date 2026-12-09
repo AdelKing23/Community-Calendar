@@ -12,13 +12,15 @@ struct BlockedHostsScreen: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Blocked hosts")
                         .font(.system(size: 34, weight: .black, design: .serif))
-                        .foregroundStyle(PCCTheme.ink)
+                        .pccOnWallpaper(.title)
+                        .pccBellClearance() // the floating bell sits top right on pushed pages
                         .accessibilityAddTraits(.isHeader)
 
                     Text("You don't see listings, polls, notices or host pages from anyone on this list. They aren't told when you block or unblock them. If you're signed in, this list is saved to your account. To report something unsafe, use Report this listing on the listing page.")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(PCCTheme.text)
                         .lineSpacing(2)
+                        .pccOnWallpaper(.body)
+                        .pccBellClearance()
 
                     if store.blocked.isEmpty {
                         Text("You haven't blocked anyone. You can block a host from any listing page or from the host's page.")
@@ -66,5 +68,6 @@ struct BlockedHostsScreen: View {
         }
         .navigationTitle("Blocked hosts")
         .navigationBarTitleDisplayMode(.inline)
+        .pccReadableNavigationBar()
     }
 }

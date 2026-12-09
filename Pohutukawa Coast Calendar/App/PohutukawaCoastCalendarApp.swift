@@ -20,6 +20,7 @@ struct PohutukawaCoastCalendarApp: App {
 
     init() {
         CCUITestMode.resetIfRequested() // no-op unless a Debug UI test launched with -ccUITestReset
+        PCCNavigationBarAppearance.install() // Build 24: readable bar, content clips under it
     }
 
     var body: some Scene {
