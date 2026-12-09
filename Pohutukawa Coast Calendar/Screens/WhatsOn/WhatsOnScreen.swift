@@ -284,6 +284,7 @@ struct WhatsOnHeader: View {
                 .foregroundStyle(PCCTheme.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.trailing, 56) // the floating bell sits over this card's top right corner
     }
 
     private var reminderBadge: some View {
@@ -378,7 +379,7 @@ struct CompactEventsOverview: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(group.day)
                         .font(.headline.weight(.black))
-                        .foregroundStyle(PCCTheme.screenSectionTitle)
+                        .pccOnWallpaper(.title)
 
                     LazyVGrid(columns: columns, spacing: 12) {
                         ForEach(group.events) { event in
@@ -465,8 +466,8 @@ struct LocationScopeControl: View {
             if let locationMessage, !locationMessage.isEmpty {
                 Text(locationMessage)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(PCCTheme.screenSubtitle)
                     .padding(.horizontal, 4)
+                    .pccOnWallpaper(.body)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -939,7 +940,7 @@ struct TopicPickerRow: View {
             HStack {
                 Text("Browse by topic")
                     .font(.subheadline.weight(.black))
-                    .foregroundStyle(PCCTheme.ink)
+                    .pccOnWallpaper(.title)
 
                 Spacer()
 
@@ -1012,7 +1013,7 @@ struct HappeningSoonStrip: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Happening Soon")
                     .font(.title3.weight(.black))
-                    .foregroundStyle(PCCTheme.ink)
+                    .pccOnWallpaper(.title)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {

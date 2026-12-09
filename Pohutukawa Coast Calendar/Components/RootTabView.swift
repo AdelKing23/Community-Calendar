@@ -86,6 +86,8 @@ struct RootTabView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
+            PCCStatusBarScrim() // Build 24: pages with no navigation bar scroll cleanly under the clock and battery
+
             if !isKeyboardVisible {
                 Color.clear
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
