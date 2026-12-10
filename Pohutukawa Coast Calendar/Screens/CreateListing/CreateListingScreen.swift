@@ -1259,6 +1259,7 @@ struct UserListingDetailSheet: View {
                 .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                 .padding(.bottom, PCCKeyboardSpacing.standardBottomInset)
             }
+                .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             .background(PCCScreenBackground())
             .navigationTitle("Your Listing")
             .navigationBarTitleDisplayMode(.inline)
@@ -1983,6 +1984,7 @@ struct ListingEditRequestSheet: View {
                 .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                 .padding(.bottom, PCCKeyboardSpacing.formBottomPadding)
             }
+                .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
             .pccScrollableKeyboardDismiss()
             .background(PCCScreenBackground())
@@ -2154,6 +2156,7 @@ struct ListingRemovalRequestSheet: View {
                 .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                 .padding(.bottom, PCCKeyboardSpacing.formBottomPadding)
             }
+                .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
             .pccScrollableKeyboardDismiss()
             .background(PCCScreenBackground())

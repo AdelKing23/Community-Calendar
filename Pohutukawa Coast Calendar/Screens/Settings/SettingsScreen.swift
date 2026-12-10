@@ -1040,6 +1040,7 @@ struct AccountAccessSheet: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
                 .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
                 .pccScrollableKeyboardDismiss()
             }
@@ -1301,6 +1302,7 @@ struct AccountDetailsScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
                 .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
                 .pccScrollableKeyboardDismiss()
             }
@@ -1549,6 +1551,7 @@ struct AccountDeletionRequestScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
                 .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
                 .pccScrollableKeyboardDismiss()
             }
@@ -1811,6 +1814,7 @@ struct NotificationSettingsScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
@@ -2260,6 +2264,7 @@ struct WallpaperPickerScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle("Wallpaper")
             .navigationBarTitleDisplayMode(.inline)
@@ -2465,6 +2470,7 @@ struct CardTintPickerScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle("Card Colour")
             .navigationBarTitleDisplayMode(.inline)
@@ -2662,6 +2668,7 @@ struct ContactSupportScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
                 .pccBottomKeyboardInset(PCCKeyboardSpacing.standardBottomInset)
                 .pccScrollableKeyboardDismiss()
                 .pccDismissesKeyboardOnTap()
@@ -2934,6 +2941,7 @@ struct BusinessPlansScreen: View {
                         .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                         .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                     }
+                        .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
                     .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
                     .pccScrollableKeyboardDismiss()
                     .pccOnChange(of: scrollTarget) { _, target in
@@ -5183,6 +5191,7 @@ struct MemberHomePageEditorSheet: View {
                 .padding(.top, 74)
                 .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
             }
+                .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             .pccScrollableKeyboardDismiss()
             .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
         }
@@ -5750,6 +5759,7 @@ struct SubscriptionPaymentSheet<Content: View>: View {
                 .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                 .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
             }
+                .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
         }
         .navigationTitle("Subscription")
         .navigationBarTitleDisplayMode(.inline)
@@ -6299,6 +6309,7 @@ struct ListingAnalyticsSettingsScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
@@ -6435,6 +6446,7 @@ struct MyListingsSettingsScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle("Org's Listings")
             .navigationBarTitleDisplayMode(.inline)
@@ -6827,6 +6839,7 @@ struct SavedRemindersScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle("My Activity")
             .navigationBarTitleDisplayMode(.inline)
@@ -7007,6 +7020,7 @@ struct SettingsInfoSheet: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)

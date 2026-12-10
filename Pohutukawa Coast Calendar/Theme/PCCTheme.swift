@@ -405,6 +405,8 @@ struct PCCNavigationBarInstaller: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Sheets get their own colour scheme for the bar, so set it here too: dark scheme = light (white) bar text.
+            .toolbarColorScheme(PCCWallpaperStyle.style(for: selectedWallpaper).isPhoto ? .dark : .light, for: .navigationBar)
             .onAppear { apply() }
             .pccOnChange(of: selectedWallpaper) { _, _ in apply() }
     }
@@ -504,5 +506,26 @@ enum PCCTopicPalette {
             green: Double((value >> 8) & 0xFF) / 255,
             blue: Double(value & 0xFF) / 255
         )
+    }
+}
+
+/// Build 24 (10 Dec, Isaac 3:28pm): no bar behind the title, so stop the page's scrolling content at the bottom of the
+/// navigation bar instead. Content scrolls up to the title and disappears there (clipped), it never shows through or
+/// behind the title. The wallpaper behind is untouched. Apply to the ScrollView / List of a page that has a navigation bar.
+struct PCCClipBelowNavigationBar: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .mask(alignment: .bottom) {
+                GeometryReader { geo in
+                    Rectangle()
+                        .padding(.top, geo.safeAreaInsets.top)
+                }
+            }
+    }
+}
+
+extension View {
+    func pccClipBelowNavigationBar() -> some View {
+        modifier(PCCClipBelowNavigationBar())
     }
 }

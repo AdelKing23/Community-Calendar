@@ -553,6 +553,7 @@ private struct AppNotificationCenterSheet: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)

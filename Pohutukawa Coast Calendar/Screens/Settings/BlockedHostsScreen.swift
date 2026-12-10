@@ -67,6 +67,7 @@ struct BlockedHostsScreen: View {
                 .padding(.bottom, 16)
             }
             .pccTabBarClearance()
+            .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
         }
         // The page has its own large "Blocked hosts" title on the wallpaper, so the bar has no second copy of it.
         .navigationBarTitleDisplayMode(.inline)

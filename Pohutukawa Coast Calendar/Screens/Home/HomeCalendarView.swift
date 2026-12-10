@@ -317,6 +317,7 @@ struct HomeCalendarDayScreen: View {
                 .padding(.top, 12)
                 .padding(.bottom, 120)
             }
+                .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
         }
         .navigationTitle(day.formatted(.dateTime.day().month(.abbreviated)))
         .navigationBarTitleDisplayMode(.inline)

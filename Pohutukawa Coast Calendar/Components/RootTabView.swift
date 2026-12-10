@@ -307,6 +307,7 @@ struct BelongingOnboardingSheet: View {
                     }
                     .padding(16)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle(showsExplainer ? "Location" : "Belonging")
             .navigationBarTitleDisplayMode(.inline)

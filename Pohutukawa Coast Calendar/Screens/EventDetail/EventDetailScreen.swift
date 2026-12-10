@@ -80,6 +80,7 @@ struct EventDetailScreen: View {
                 .padding(.bottom, PCCKeyboardSpacing.formBottomPadding)
                 .pccLocksHorizontalScrollWidth()
             }
+                .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
         }
         .navigationTitle(event.isPoll ? "Poll" : "Event")
@@ -656,6 +657,7 @@ struct OrganiserIdentitySheet: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.standardBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle("Organiser")
             .pccClearNavigationBar()
@@ -1055,6 +1057,7 @@ struct OrganiserEventsScreen: View {
                 .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                 .padding(.bottom, PCCKeyboardSpacing.formBottomPadding)
             }
+                .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
         }
         .navigationTitle(profile == nil ? "Organiser" : "Organisation")
@@ -1722,6 +1725,7 @@ struct MemberNoticesScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.formBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
                 .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
             }
             .navigationTitle("Notices")
@@ -1931,6 +1935,7 @@ struct MemberNoticeDetailScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.formBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle("Notice")
             .navigationBarTitleDisplayMode(.inline)
@@ -2061,6 +2066,7 @@ struct MemberNoticeComposerScreen: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.formBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
                 .pccScrollableKeyboardDismiss()
                 .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
             }
@@ -2606,6 +2612,7 @@ struct ReportListingSheet: View {
                     .padding(.top, PCCKeyboardSpacing.standardTopPadding)
                     .padding(.bottom, PCCKeyboardSpacing.formBottomPadding)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
                 .pccBottomKeyboardInset(PCCKeyboardSpacing.formBottomInset)
                 .pccScrollableKeyboardDismiss()
             }
@@ -2739,6 +2746,7 @@ struct OrgCalendarSheet: View {
                     .padding(.top, 92)
                     .padding(.bottom, 16)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
@@ -2942,6 +2950,7 @@ struct MyCalendarSheet: View {
                     .padding(.top, 92)
                     .padding(.bottom, 16)
                 }
+                    .pccClipBelowNavigationBar() // no bar behind the title: content stops at the bottom of the bar
             }
             .navigationTitle("My Calendar")
             .navigationBarTitleDisplayMode(.inline)
