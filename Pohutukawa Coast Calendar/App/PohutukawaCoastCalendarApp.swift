@@ -20,7 +20,7 @@ struct PohutukawaCoastCalendarApp: App {
 
     init() {
         CCUITestMode.resetIfRequested() // no-op unless a Debug UI test launched with -ccUITestReset
-        PCCNavigationBarAppearance.install() // Build 24: readable bar, content clips under it
+        PCCScrollActivity.shared.install() // hide the bell while scrolling
     }
 
     var body: some Scene {
@@ -28,6 +28,7 @@ struct PohutukawaCoastCalendarApp: App {
             AppLaunchSplash {
                 RootTabView()
             }
+            .modifier(PCCNavigationBarInstaller()) // transparent bars, wallpaper shows through
                 .environmentObject(userSessionStore)
                 .environmentObject(accountProfileStore)
                 .environmentObject(engagementStore)

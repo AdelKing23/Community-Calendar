@@ -499,6 +499,13 @@ struct OrganiserIdentitySheet: View {
     @State private var isLoadingProfile = false
     @State private var profileMessage: String?
 
+    // Build 24 (10 Dec, Isaac 3:25pm): Belong on the Organiser sheet, same behaviour and messages as the host page.
+    @EnvironmentObject private var userSessionStore: UserSessionStore
+    @State private var isFollowing = false
+    @State private var isFollowActionBusy = false
+    @State private var showAccountAccess = false
+    @State private var belongMessage: String?
+
     private var displayName: String {
         clean(profile?.displayName) ?? event.organiserDisplayName
     }
@@ -631,6 +638,15 @@ struct OrganiserIdentitySheet: View {
                         .foregroundStyle(.white)
                         .background(PCCTheme.leafGreen, in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
 
+                        belongButton
+
+                        if let belongMessage {
+                            Label(belongMessage, systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.black))
+                                .padding(.horizontal, 6)
+                                .pccOnWallpaper(.title)
+                        }
+
                         Text("These details are supplied by the listing owner and reviewed before publication.")
                             .font(.footnote.weight(.medium))
                             .lineSpacing(2)
@@ -642,7 +658,7 @@ struct OrganiserIdentitySheet: View {
                 }
             }
             .navigationTitle("Organiser")
-            .pccReadableNavigationBar()
+            .pccClearNavigationBar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .pccTopBarTrailing) {
@@ -656,6 +672,95 @@ struct OrganiserIdentitySheet: View {
             .task(id: profileID) {
                 await loadBusinessProfile()
             }
+            .task(id: userSessionStore.session?.userID) {
+                await loadFollowState()
+            }
+            .sheet(isPresented: $showAccountAccess) {
+                AccountAccessSheet()
+                    .environmentObject(userSessionStore)
+            }
+        }
+    }
+
+    /// Same look as the Belong / Leave button on the host page (orange to Belong, green to Leave).
+    private var belongButton: some View {
+        Button(action: toggleFollow) {
+            Label(isFollowing ? "Leave" : "Belong", systemImage: isFollowing ? "minus.circle.fill" : "plus.circle.fill")
+                .font(.headline.weight(.black))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 15)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .background(isFollowing ? PCCTheme.leafGreen : PCCTheme.pohutukawaOrange, in: RoundedRectangle(cornerRadius: PCCTheme.smallRadius, style: .continuous))
+        .disabled(belongProfileID == nil || isFollowActionBusy)
+        .accessibilityLabel(isFollowing ? "Leave \(displayName)" : "Belong with \(displayName)")
+        .accessibilityHint(isFollowing ? "You Belong now. Tap to leave." : "Get their notices and see their private dates.")
+    }
+
+    /// Belong is only offered once the organisation has a published member page, exactly as on the host page
+    /// (the button is disabled until then).
+    private var belongProfileID: UUID? { profile?.id }
+
+    private func followStorageKey(for userID: UUID?) -> String {
+        let profileKey = belongProfileID?.uuidString.lowercased() ?? organiserID?.uuidString.lowercased() ?? displayName.lowercased()
+        return "member-follow-\(userID?.uuidString.lowercased() ?? "signed-out")-\(profileKey)"
+    }
+
+    @MainActor
+    private func toggleFollow() {
+        guard belongProfileID != nil else { return }
+        guard userSessionStore.isSignedIn else {
+            showAccountAccess = true
+            return
+        }
+        Task { await saveFollowState(!isFollowing) }
+    }
+
+    @MainActor
+    private func loadFollowState() async {
+        let requestContext = userSessionStore.captureAccountContext()
+        guard let profileID = belongProfileID, let session = userSessionStore.session else {
+            isFollowing = false
+            return
+        }
+        let cacheKey = followStorageKey(for: session.userID)
+        do {
+            let loaded = try await SupabaseEventService().fetchMemberFollow(profileID: profileID, userID: session.userID, accessToken: session.accessToken)
+            guard userSessionStore.isCurrent(requestContext) else { return }
+            isFollowing = loaded
+            UserDefaults.standard.set(loaded, forKey: cacheKey)
+        } catch {
+            guard userSessionStore.isCurrent(requestContext) else { return }
+            isFollowing = UserDefaults.standard.bool(forKey: cacheKey)
+        }
+    }
+
+    @MainActor
+    private func saveFollowState(_ newValue: Bool) async {
+        let requestContext = userSessionStore.captureAccountContext()
+        guard let profileID = belongProfileID, let session = userSessionStore.session else {
+            showAccountAccess = true
+            return
+        }
+        let cacheKey = followStorageKey(for: session.userID)
+        guard !isFollowActionBusy else { return }
+        isFollowActionBusy = true
+        defer { isFollowActionBusy = false }
+        do {
+            try await SupabaseEventService().setMemberFollow(profileID: profileID, userID: session.userID, isFollowing: newValue, accessToken: session.accessToken)
+            guard userSessionStore.isCurrent(requestContext) else { return }
+            isFollowing = newValue
+            UserDefaults.standard.set(newValue, forKey: cacheKey)
+            NotificationCenter.default.post(name: HomeNoticesStore.followDidChangeNotification, object: nil)
+            belongMessage = newValue
+                ? "You Belong with \(displayName). Their Notices show on your Home feed, and on their page under Notices. Tap Leave any time."
+                : "You've left \(displayName). You can Belong again any time."
+            if newValue { PCCFeedback.success("You Belong") } else { PCCFeedback.info("You've left") }
+        } catch {
+            guard userSessionStore.isCurrent(requestContext) else { return }
+            belongMessage = "Belonging could not be saved: \(error.pccUserFacingMessage)"
+            PCCFeedback.error("Belonging couldn't be saved. Please try again.")
         }
     }
 

@@ -68,8 +68,8 @@ struct BlockedHostsScreen: View {
             }
             .pccTabBarClearance()
         }
-        .navigationTitle("Blocked hosts")
+        // The page has its own large "Blocked hosts" title on the wallpaper, so the bar has no second copy of it.
         .navigationBarTitleDisplayMode(.inline)
-        .pccReadableNavigationBar()
+        .pccClearNavigationBar()
     }
 }

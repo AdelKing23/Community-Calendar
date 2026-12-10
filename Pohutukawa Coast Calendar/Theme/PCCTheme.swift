@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum PCCTheme {
     static let pohutukawaRed = Color(red: 0.78, green: 0.10, blue: 0.07)
@@ -340,11 +341,10 @@ extension View {
         modifier(PCCOnWallpaperTextModifier(role: role, styleOverride: style))
     }
 
-    /// Build 24 (10 Dec): a solid, readable navigation bar so page content scrolls cleanly UNDER the bar (clipped, not
-    /// showing through it). The same look is also set app-wide in `PCCNavigationBarAppearance.install()`.
-    func pccReadableNavigationBar() -> some View {
-        toolbarBackground(PCCNavigationBarAppearance.barColor, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+    /// Build 24 (10 Dec, Isaac 3:28pm): NO bar, strip or blur behind the navigation title. The title sits straight on the
+    /// chosen wallpaper: white on the photo wallpapers, dark ink on the light "Original" wallpaper.
+    func pccClearNavigationBar() -> some View {
+        toolbarBackground(.hidden, for: .navigationBar)
     }
 
     /// Build 24 (10 Dec): keeps a pushed page's own title and intro clear of the floating notification bell
@@ -370,19 +370,27 @@ extension View {
     }
 }
 
+/// Build 24 (10 Dec, Isaac 3:28pm): every navigation bar is transparent, so sheets and pushed pages show the user's own
+/// wallpaper behind the title, back button and Done, exactly as the app looked before the cream bar.
+/// The title is white on photo wallpapers and dark ink on "Original". Re-applied whenever the wallpaper changes.
 enum PCCNavigationBarAppearance {
-    static let barColor = Color(red: 0.98, green: 0.96, blue: 0.91).opacity(0.96)
-
-    /// Opaque cream bar with dark ink title and a hairline, for every navigation bar (pushed pages and sheets).
-    static func install() {
-        let bar = UIColor(red: 0.98, green: 0.96, blue: 0.91, alpha: 0.96)
-        let ink = UIColor(red: 0.10, green: 0.13, blue: 0.12, alpha: 1)
+    static func install(wallpaper: PCCWallpaperStyle) {
         let appearance = UINavigationBarAppearance()
-        appearance.configureWithOpaqueBackground()
-        appearance.backgroundColor = bar
-        appearance.shadowColor = UIColor.black.withAlphaComponent(0.10)
-        appearance.titleTextAttributes = [.foregroundColor: ink]
-        appearance.largeTitleTextAttributes = [.foregroundColor: ink]
+        appearance.configureWithTransparentBackground()
+        appearance.backgroundColor = .clear
+        appearance.backgroundEffect = nil
+        appearance.shadowColor = .clear
+        let title: UIColor = wallpaper.isPhoto ? .white : UIColor(red: 0.10, green: 0.13, blue: 0.12, alpha: 1)
+        var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: title]
+        if wallpaper.isPhoto {
+            let shadow = NSShadow()
+            shadow.shadowColor = UIColor.black.withAlphaComponent(0.45)
+            shadow.shadowOffset = CGSize(width: 0, height: 1)
+            shadow.shadowBlurRadius = 3
+            attributes[.shadow] = shadow
+        }
+        appearance.titleTextAttributes = attributes
+        appearance.largeTitleTextAttributes = attributes
         let navigationBar = UINavigationBar.appearance()
         navigationBar.standardAppearance = appearance
         navigationBar.compactAppearance = appearance
@@ -391,37 +399,35 @@ enum PCCNavigationBarAppearance {
     }
 }
 
-/// Build 24 (10 Dec): a soft cream strip behind the status bar (clock, signal, battery) so tab pages that have no
-/// navigation bar don't show cards or text running underneath it.
-struct PCCStatusBarScrim: View {
-    private static var topInset: CGFloat {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        return scene?.windows.first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0
+/// Applies the transparent navigation bar and updates it when the wallpaper changes (also refreshes bars already on screen).
+struct PCCNavigationBarInstaller: ViewModifier {
+    @AppStorage(PCCWallpaperStyle.storageKey) private var selectedWallpaper = PCCWallpaperStyle.ornament.rawValue
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { apply() }
+            .pccOnChange(of: selectedWallpaper) { _, _ in apply() }
     }
 
-    var body: some View {
-        let inset = Self.topInset
-        let fade: CGFloat = 14
-        let solid = PCCTheme.cream.opacity(0.94)
-        Color.clear
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .overlay(alignment: .top) {
-                if inset > 0 {
-                    LinearGradient(
-                        stops: [
-                            .init(color: solid, location: 0),
-                            .init(color: solid, location: inset / (inset + fade)),
-                            .init(color: solid.opacity(0), location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: inset + fade)
-                }
-            }
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+    private func apply() {
+        let style = PCCWallpaperStyle.style(for: selectedWallpaper)
+        PCCNavigationBarAppearance.install(wallpaper: style)
+        let title: UIColor = style.isPhoto ? .white : UIColor(red: 0.10, green: 0.13, blue: 0.12, alpha: 1)
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows { refresh(window, title: title) }
+        }
+    }
+
+    private func refresh(_ view: UIView, title: UIColor) {
+        if let bar = view as? UINavigationBar {
+            let appearance = UINavigationBar.appearance().standardAppearance
+            bar.standardAppearance = appearance
+            bar.compactAppearance = appearance
+            bar.scrollEdgeAppearance = appearance
+            bar.compactScrollEdgeAppearance = appearance
+            bar.titleTextAttributes = [.foregroundColor: title]
+        }
+        view.subviews.forEach { refresh($0, title: title) }
     }
 }
 
