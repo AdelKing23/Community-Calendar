@@ -301,6 +301,11 @@ protocol MemberFollowingManaging {
     func setMemberFollow(profileID: UUID, userID: UUID, isFollowing: Bool, accessToken: String) async throws
 }
 
+/// Build 24 (10 Dec): Notices from the organisations a signed-in person Belongs with, for the Home feed.
+protocol HomeNoticeFeedFetching {
+    func fetchHomeNoticeFeed(userID: UUID, accessToken: String) async throws -> HomeNoticeFeed
+}
+
 protocol MemberNoticeManaging {
     func fetchMemberNotices(profileID: UUID, accessToken: String?) async throws -> [MemberNoticeRecord]
     func createMemberNotice(profileID: UUID, ownerUserID: UUID, title: String, summary: String, body: String, templateStyle: String, accessToken: String) async throws -> MemberNoticeRecord
@@ -503,7 +508,7 @@ struct UserNotificationRecord: Identifiable, Hashable {
     let createdAt: Date
 }
 
-struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting, UserListingFetching, BusinessAccountManaging, BusinessProfileFetching, MemberPublicProfileManaging, MemberFollowingManaging, MemberNoticeManaging, EventChangeRequesting, PublishedEventFetching, LocationScopeFetching, NearestLocationScopeResolving, PollResponding, ListingAnalyticsFetching, EventAnalyticsRecording, AppOpenAnalyticsReporting, SupportRequestSubmitting, EventReportSubmitting, UserNotificationFetching, PushNotificationRegistering, OwnerAuthenticating, OwnerEventReviewing {
+struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting, UserListingFetching, BusinessAccountManaging, BusinessProfileFetching, MemberPublicProfileManaging, MemberFollowingManaging, MemberNoticeManaging, HomeNoticeFeedFetching, EventChangeRequesting, PublishedEventFetching, LocationScopeFetching, NearestLocationScopeResolving, PollResponding, ListingAnalyticsFetching, EventAnalyticsRecording, AppOpenAnalyticsReporting, SupportRequestSubmitting, EventReportSubmitting, UserNotificationFetching, PushNotificationRegistering, OwnerAuthenticating, OwnerEventReviewing {
     static let publicMemberProfileResource = "public_member_profiles"
     static let publicHostDirectoryResource = "public_host_directory"
     static let publicEventsResource = "public_events"
@@ -1505,6 +1510,62 @@ struct SupabaseEventService: OrgProfileRevisionManaging, EventListingSubmitting,
             let (data, response) = try await session.data(for: request)
             try validate(response, data: data)
         }
+    }
+
+    /// Home feed: Notices (not letters) from the organisations this person Belongs with. Blocked organisations are
+    /// left out, and so is any organisation they have Left (it is simply no longer in their follows).
+    func fetchHomeNoticeFeed(userID: UUID, accessToken: String) async throws -> HomeNoticeFeed {
+        guard var followComponents = memberFollowsURLComponents,
+              var noticeComponents = memberNoticesURLComponents,
+              var nameComponents = publicHostDirectoryURLComponents else {
+            throw SupabaseServiceError.notConfigured
+        }
+
+        followComponents.queryItems = [
+            URLQueryItem(name: "select", value: "business_profile_id"),
+            URLQueryItem(name: "user_id", value: "eq.\(userID.uuidString.lowercased())"),
+            URLQueryItem(name: "limit", value: "200")
+        ]
+        guard let followURL = followComponents.url else { throw SupabaseServiceError.notConfigured }
+        let (followData, followResponse) = try await session.data(for: request(url: followURL, accessToken: accessToken))
+        try validate(followResponse, data: followData)
+        let followed = try decoder.decode([HomeFollowedProfile].self, from: followData).map(\.businessProfileID)
+        let visibleIDs = followed.filter { !BlockedContentSnapshot.shared.contains($0) }
+        guard !visibleIDs.isEmpty else {
+            return HomeNoticeFeed(followedCount: followed.count, items: [])
+        }
+
+        let idList = visibleIDs.map { $0.uuidString.lowercased() }.joined(separator: ",")
+        noticeComponents.queryItems = [
+            URLQueryItem(name: "select", value: "id,business_profile_id,owner_user_id,title,summary,body,template_style,status,hero_image_url,published_at,created_at,updated_at"),
+            URLQueryItem(name: "business_profile_id", value: "in.(\(idList))"),
+            URLQueryItem(name: "status", value: "eq.published"),
+            URLQueryItem(name: "template_style", value: "eq.\(MemberNoticeKind.notice.rawValue)"),
+            URLQueryItem(name: "order", value: "published_at.desc.nullslast,created_at.desc"),
+            URLQueryItem(name: "limit", value: "30")
+        ]
+        guard let noticeURL = noticeComponents.url else { throw SupabaseServiceError.notConfigured }
+        let (noticeData, noticeResponse) = try await session.data(for: request(url: noticeURL, accessToken: accessToken))
+        try validate(noticeResponse, data: noticeData)
+        let notices = try decoder.decode([MemberNoticeRecord].self, from: noticeData)
+
+        var names: [UUID: String] = [:]
+        if !notices.isEmpty {
+            nameComponents.queryItems = [
+                URLQueryItem(name: "select", value: "id,display_name"),
+                URLQueryItem(name: "id", value: "in.(\(idList))")
+            ]
+            if let nameURL = nameComponents.url {
+                let (nameData, nameResponse) = try await session.data(for: request(url: nameURL))
+                try validate(nameResponse, data: nameData)
+                for row in try decoder.decode([HomeProfileName].self, from: nameData) { names[row.id] = row.displayName }
+            }
+        }
+
+        return HomeNoticeFeed(
+            followedCount: followed.count,
+            items: HomeNoticeFeed.items(followed: followed, notices: notices, names: names, isBlocked: { BlockedContentSnapshot.shared.contains($0) })
+        )
     }
 
     func fetchMemberNotices(profileID: UUID, accessToken: String? = nil) async throws -> [MemberNoticeRecord] {
@@ -4288,6 +4349,17 @@ private struct SupportMemberProfileTransitionRequest: Encodable {
         case reason = "p_reason"
         case supportNote = "p_support_note"
     }
+}
+
+private struct HomeFollowedProfile: Decodable {
+    let businessProfileID: UUID
+    enum CodingKeys: String, CodingKey { case businessProfileID = "business_profile_id" }
+}
+
+private struct HomeProfileName: Decodable {
+    let id: UUID
+    let displayName: String
+    enum CodingKeys: String, CodingKey { case id; case displayName = "display_name" }
 }
 
 private struct MemberFollowLookup: Decodable {
