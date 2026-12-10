@@ -14,6 +14,9 @@ struct HomeScreen: View {
     @State private var openedEventID: UUID?
     @AppStorage(HomeViewMode.storageKey) private var viewModeRawValue = HomeViewMode.board.rawValue
     @StateObject private var calendarStore = HomeCalendarStore()
+    @EnvironmentObject private var userSessionStore: UserSessionStore
+    @StateObject private var noticesStore = HomeNoticesStore()
+    @State private var openedNotice: HomeNoticeItem?
     @State private var selectedCalendarDay: Date?
 
     private let eventService: PublishedEventFetching & LocationScopeFetching = SupabaseEventService()
@@ -39,6 +42,34 @@ struct HomeScreen: View {
             .sorted(by: EventFeedOrdering.board)
     }
 
+    @ViewBuilder
+    private var noticesRows: some View {
+        Text("Notices from organisations you Belong with")
+            .pccScreenTitleStyle()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+            .accessibilityAddTraits(.isHeader)
+
+        ForEach(noticesStore.feed.items.prefix(5)) { item in
+            Button {
+                openedNotice = item
+            } label: {
+                HomeNoticeCard(item: item)
+            }
+            .buttonStyle(.plain)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+        }
+
+        HomeNoticesHelpNote(hasNotices: !noticesStore.feed.items.isEmpty)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 14, trailing: 16))
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -58,6 +89,10 @@ struct HomeScreen: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 76, leading: 16, bottom: 12, trailing: 16))
+
+                    if viewMode.wrappedValue == .board, (userSessionStore.isSignedIn || HomeNoticesStore.fixtureActive), noticesStore.feed.followedCount > 0 {
+                        noticesRows
+                    }
 
                     if viewMode.wrappedValue == .calendar {
                         calendarRows
@@ -122,6 +157,20 @@ struct HomeScreen: View {
                 }
             }
         }
+        .sheet(item: $openedNotice) { item in
+            MemberNoticeDetailScreen(notice: item.notice, organiserName: item.organiserName)
+                .environmentObject(userSessionStore)
+        }
+        .task(id: userSessionStore.session?.userID) {
+            await noticesStore.reload(session: userSessionStore.session)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: HomeNoticesStore.followDidChangeNotification)) { _ in
+            Task { await noticesStore.reload(session: userSessionStore.session) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BlockedContentSnapshot.didChangeNotification)) { _ in
+            noticesStore.refilterBlocked()
+            Task { await noticesStore.reload(session: userSessionStore.session) }
+        }
         // Keyboard dismiss tap stolen Home card buttons; dismiss via scroll instead.
         .task {
             await appOpenAnalyticsStore.refreshWeeklyCount()
@@ -135,6 +184,7 @@ struct HomeScreen: View {
             await calendarStore.prepare(scope: selectedLocationScope)
         }
         .refreshable {
+            await noticesStore.reload(session: userSessionStore.session)
             await loadEvents()
             if viewMode.wrappedValue == .calendar {
                 await calendarStore.reload(scope: selectedLocationScope)

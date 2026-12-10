@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { applyTheme, applyThemeForUser, cardTints, readTheme, saveTheme, wallpapers } from "./theme";
 import HomeCalendar, { HomeViewToggle, useHomeViewMode } from "./HomeCalendar";
+import HomeNotices from "./HomeNotices";
 
 const supabaseUrl =
   process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://fujngeynyosnplviyvbg.supabase.co";
@@ -3500,7 +3501,7 @@ export default function CommunityCalendarApp() {
             notification_level: "all",
           }),
         }, session.access_token);
-        setNotice({ kind: "good", text: `You Belong with ${host.business_name}. Notices can appear in your updates.` });
+        setNotice({ kind: "good", text: `You Belong with ${host.business_name}. Their Notices show on your Home feed, and on their page under Notices.` });
       }
       await loadSignedInData();
     } catch (error) {
@@ -3917,6 +3918,14 @@ export default function CommunityCalendarApp() {
               <span className="area-pill">{weeklyViews == null ? "—" : weeklyViews} views this week</span>
               <span className="area-pill">{(homeEventIDs ?? []).length} listings</span>
             </div>
+            {session && homeViewMode !== "calendar" ? (
+              <HomeNotices
+                followedIDs={memberFollows.map((follow) => follow.business_profile_id)}
+                hostNames={new Map(hosts.map((host) => [host.id, host.business_name]))}
+                rest={rest}
+                token={session.access_token}
+              />
+            ) : null}
             {homeViewMode === "calendar" ? (
               <HomeCalendar<EventRecord>
                 homeScope={homeScope}

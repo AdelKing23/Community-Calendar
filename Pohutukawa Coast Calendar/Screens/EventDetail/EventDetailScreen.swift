@@ -1163,8 +1163,9 @@ struct OrganiserEventsScreen: View {
             guard userSessionStore.isCurrent(requestContext) else { return }
             isFollowing = newValue
             UserDefaults.standard.set(newValue, forKey: cacheKey)
+            NotificationCenter.default.post(name: HomeNoticesStore.followDidChangeNotification, object: nil)
             actionMessage = newValue
-                ? "You Belong with \(organiserName). Their notices can appear in your updates. Tap Leave any time."
+                ? "You Belong with \(organiserName). Their Notices show on your Home feed, and on their page under Notices. Tap Leave any time."
                 : "You've left \(organiserName). You can Belong again any time."
             if newValue { PCCFeedback.success("You Belong") } else { PCCFeedback.info("You've left") }
         } catch {
